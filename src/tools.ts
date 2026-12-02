@@ -111,6 +111,77 @@ export function createCheckEnvironmentTool(deps: MagniToolDeps): ToolDefinition 
   })
 }
 
+const BOX_PARAM = {
+  type: 'object',
+  additionalProperties: false,
+  description: 'Axis-aligned box in millimetres.',
+  properties: {
+    min: { type: 'array', items: { type: 'number' } },
+    max: { type: 'array', items: { type: 'number' } },
+  },
+} as const
+
+export function createGeometryCheckTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_geometry_check',
+    description:
+      'Load STEP parts through CadQuery/OCP and run exact BRep checks: enclosure containment, pairwise interference, obstacle interference, and AABB clearance. Returns CADQUERY_MISSING as structured evidence when the CAD kernel is unavailable.',
+    parameters: {
+      parts: {
+        type: 'array',
+        required: true,
+        description:
+          'STEP parts: {id, stepPath, clearance?}. Clearance is measured from the part bounding box.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            stepPath: { type: 'string', required: true },
+            clearance: { type: 'number' },
+          },
+        },
+      },
+      enclosure: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Optional enclosure interior and obstacles in millimetres.',
+        properties: {
+          interior: BOX_PARAM,
+          obstacles: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string' },
+                min: { type: 'array', items: { type: 'number' } },
+                max: { type: 'array', items: { type: 'number' } },
+              },
+            },
+          },
+        },
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return runScript(
+        deps,
+        'magni_geometry_check',
+        'step_geometry.py',
+        {
+          parts: args.parts,
+          ...(args.enclosure === undefined ? {} : { enclosure: args.enclosure }),
+        },
+        exec,
+      )
+    },
+  })
+}
+
 export function createInterferenceCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_interference_check',

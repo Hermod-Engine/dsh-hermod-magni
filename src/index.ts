@@ -1,9 +1,9 @@
 /**
  * Hermod Magni: the mechanical executor.
  *
- * Geometry and simulation math live in `scripts/*.py`. This milestone uses a
- * deterministic AABB/keep-out kernel so the cross-domain loop works without
- * CadQuery/FreeCAD; those adapters can replace the script later.
+ * Geometry and simulation math live in `scripts/*.py`. The AABB/keep-out
+ * kernel stays available without a CAD install; `step_geometry.py` adds
+ * CadQuery/OCP BRep checks for real STEP assemblies.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -11,7 +11,11 @@ import './events.js'
 import { Config } from './config.js'
 import type { MagniResult } from './evidence.js'
 import { PythonRunner } from './python-runner.js'
-import { createCheckEnvironmentTool, createInterferenceCheckTool } from './tools.js'
+import {
+  createCheckEnvironmentTool,
+  createGeometryCheckTool,
+  createInterferenceCheckTool,
+} from './tools.js'
 
 export const name = 'hermod-magni'
 export const inject = ['tools']
@@ -40,7 +44,11 @@ export type {
   MagniResult,
 } from './evidence.js'
 
-export { createCheckEnvironmentTool, createInterferenceCheckTool } from './tools.js'
+export {
+  createCheckEnvironmentTool,
+  createGeometryCheckTool,
+  createInterferenceCheckTool,
+} from './tools.js'
 export type { MagniToolDeps } from './tools.js'
 export type { ExecutorResultEvent } from './events.js'
 
@@ -64,9 +72,10 @@ export function apply(ctx: Context, config: Config): void {
   const deps = { runner, onResult }
   ctx.tools.register(createCheckEnvironmentTool(deps))
   ctx.tools.register(createInterferenceCheckTool(deps))
+  ctx.tools.register(createGeometryCheckTool(deps))
 
   ctx.logger(name).info(
-    'registered magni_check_environment and magni_interference_check (python=%s, scripts=%s)',
+    'registered magni_check_environment, magni_interference_check, and magni_geometry_check (python=%s, scripts=%s)',
     config.pythonPath,
     config.scriptsDir,
   )

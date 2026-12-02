@@ -2,14 +2,15 @@
 
 Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与子进程 I/O；几何计算全部在 `scripts/*.py`。
 
-## 当前状态（Milestone 3）
+## 当前状态（Milestone 4-B2）
 
 | 工具 | 作用 | 依赖 |
 |---|---|---|
 | `magni_check_environment` | 探测 CadQuery / OCP / FreeCAD / `freecadcmd` | 无 |
 | `magni_interference_check` | AABB 容纳、障碍物干涉、组件重叠、间隙校核 | 仅 Python 标准库 |
+| `magni_geometry_check` | 导入 STEP，BRep 体积级容纳/干涉检查与 AABB 间隙检查 | CadQuery / OCP |
 
-本机未安装 CadQuery/FreeCAD（2026-12-03 探测），`magni_check_environment` 返回结构化 `CADQUERY_MISSING`；`magni_interference_check` 不依赖 CAD 内核，已用于 Milestone 3 的跨域闭环。
+本机已安装 CadQuery 2.8（Python 3.14 venv），`magni_check_environment` 会报告真实版本；未安装时 `magni_geometry_check` 返回结构化 `CADQUERY_MISSING`。`magni_interference_check` 始终可用，作为无 CAD 内核时的保守退化路径。
 
 ## 干涉检查规则（`aabb-keepout-v1`）
 
@@ -39,6 +40,36 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 
 坐标单位为毫米；接触面不算重叠（使用 epsilon 判定）。结果包含 `details.violations`，便于 Heimdall 展示和 Kvasir 留痕。
 
+## STEP 几何检查（`brep-step-v1`）
+
+输入：
+
+```json
+{
+  "parts": [
+    { "id": "J1", "stepPath": "/tmp/j1.step", "clearance": 0.5 }
+  ],
+  "enclosure": {
+    "interior": { "min": [0, 0, 0], "max": [100, 60, 30] },
+    "obstacles": [{ "id": "rib-1", "min": [15, 0, 0], "max": [17, 30, 30] }]
+  }
+}
+```
+
+规则：
+
+| 检查 | 方法 | 置信度 |
+|---|---|---|
+| 部件体积与包围盒 | BRep `Volume()` / `BoundingBox()` | high |
+| 外壳容纳 | `part.cut(interior)` 剩余体积 > 1e-6 mm³ | high |
+| 部件互斥 | 布尔交集体积 > 1e-6 mm³ | high |
+| 障碍物干涉 | 布尔交集体积 > 1e-6 mm³ | high |
+| 间隙 | 包围盒最短距离 < 声明间隙 | medium |
+
+错误码：`OUT_OF_ENCLOSURE`、`COMPONENT_OVERLAP`、`ENCLOSURE_OVERLAP`、`CLEARANCE_VIOLATION`、`STEP_IMPORT_FAILED`、`GEOMETRY_CHECK_FAILED`、`CADQUERY_MISSING`、`INVALID_GEOMETRY`。`details.confidence` 明确标注 `high`，AABB 间隙单独说明为 medium，符合“仿真结果分档”的纪律。
+
+真实 DSH 验证（CadQuery 2.8.0 / OCP 7.9.3.1）：Thor 导出的 KiCad 板 STEP（体积 612 mm³）与独立零件可正常通过；两个重叠零件报 `COMPONENT_OVERLAP`（300 mm³），越界零件报 `OUT_OF_ENCLOSURE`（488 mm³ 在外壳外）。
+
 ## 统一证据契约
 
 ```json
@@ -67,7 +98,7 @@ Node 侧 `parseMagniResult` 校验契约；不合规输出直接失败。
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
-| `pythonPath` | `python3` | Python 解释器 |
+| `pythonPath` | `python3` | Python 解释器；本机使用仓库内 `.venv/bin/python`（已 gitignore） |
 | `scriptsDir` | 包内 `scripts/` | Python 脚本目录 |
 | `timeoutMs` | `30000` | 单次脚本硬超时 |
 | `maxOutputBytes` | `1048576` | stdout 捕获上限 |
@@ -82,9 +113,18 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测、内部通过、出界、障碍物干涉、组件重叠、间隙不足、非法几何、事件发布。
+测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、事件发布。
+
+本地用仓库 venv 跑真实 CAD 测试：
+
+```sh
+cd dsh-hermod-magni
+python3 -m venv .venv
+.venv/bin/python -m pip install cadquery
+MAGNI_TEST_PYTHON="$PWD/.venv/bin/python" pnpm test
+```
 
 ## 后续
 
-- CadQuery/FreeCAD 安装后接入真实 STEP 几何与 FEA 软约束；
-- 为 FEA 结果增加置信度分档（线性静力：中；热耦合：低）。
+- 接入 FEA 软约束（线性静力：中；热耦合：低）；
+- 支持从 KiCad STEP 直接读取板级装配并做跨域（电子 ↔ 机械）检查。
