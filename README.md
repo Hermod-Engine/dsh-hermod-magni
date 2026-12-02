@@ -1,33 +1,90 @@
 # dsh-hermod-magni
 
-Hermod 机械执行器。封装 CadQuery / FreeCAD，负责几何构建、包围盒与体积计算、干涉检查，以及 FEA 软约束校核。
+Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与子进程 I/O；几何计算全部在 `scripts/*.py`。
 
-## 职责边界
+## 当前状态（Milestone 3）
 
-- **输入**：Heimdall 已放行的机械阶段契约（外壳尺寸、安装孔位、连接器位置、材料等）。
-- **输出**：统一结构化证据 `{ passed, evidence, library_version, errors }`，由 Heimdall 门禁消费。
-- **不做**：不决定设计是否“可接受”，只给出可复核的几何与仿真事实；最终判定属于 Heimdall。
-
-## 计划中的工具
-
-| 工具 | 作用 | 置信度 |
+| 工具 | 作用 | 依赖 |
 |---|---|---|
-| `magni_build_geometry` | 由参数生成 STEP/模型，返回包围盒与体积 | 确定性 |
-| `magni_interference_check` | 电子部件与外壳/连接器的干涉检查 | 确定性 |
-| `magni_fea_check` | 线性静力/热耦合软约束校核 | 线性静力：中；热耦合：低 |
+| `magni_check_environment` | 探测 CadQuery / OCP / FreeCAD / `freecadcmd` | 无 |
+| `magni_interference_check` | AABB 容纳、障碍物干涉、组件重叠、间隙校核 | 仅 Python 标准库 |
 
-仿真结果必须带置信度分档，作为**软约束**返回，不能伪装成硬门禁。
+本机未安装 CadQuery/FreeCAD（2026-12-03 探测），`magni_check_environment` 返回结构化 `CADQUERY_MISSING`；`magni_interference_check` 不依赖 CAD 内核，已用于 Milestone 3 的跨域闭环。
 
-## 环境要求
+## 干涉检查规则（`aabb-keepout-v1`）
 
-CadQuery / FreeCAD 目前未安装在本机（2026-12-03 探测）。实现时必须先提供确定性的 `magni_check_environment`，工具链缺失时返回结构化 `TOOLCHAIN_MISSING` 证据，而不是崩溃或编造结果。
+输入：
 
-## 语言与进程纪律
+```json
+{
+  "components": [
+    { "id": "J1", "kind": "connector", "min": [10, 10, 0], "max": [20, 15, 8], "clearance": 1 }
+  ],
+  "enclosure": {
+    "interior": { "min": [0, 0, 0], "max": [100, 60, 30] },
+    "obstacles": [{ "id": "rib-1", "min": [15, 0, 0], "max": [17, 30, 30] }]
+  }
+}
+```
 
-- 几何与 FEA 重计算全部用 Python，放在 `scripts/`。
-- Node.js 只负责 DSH 插件生命周期、参数校验与 I/O。
-- 所有子进程由 `ctx.effect()` 管理生命周期，stdout 只输出标准 JSON。
+输出错误码：
 
-## 状态
+| 错误码 | 含义 |
+|---|---|
+| `OUT_OF_ENCLOSURE` | 组件未完全位于外壳内腔 |
+| `ENCLOSURE_OVERLAP` | 组件与加强筋/支柱等障碍物重叠 |
+| `COMPONENT_OVERLAP` | 两个组件重叠 |
+| `CLEARANCE_VIOLATION` | 组件与障碍物/其他组件的间隙不足 |
+| `INVALID_GEOMETRY` | min/max 不是合法 `[x,y,z]`，或 min > max |
 
-未开始。等待 Milestone 3 与 Thor 的 STEP 导出接口稳定后接入。
+坐标单位为毫米；接触面不算重叠（使用 epsilon 判定）。结果包含 `details.violations`，便于 Heimdall 展示和 Kvasir 留痕。
+
+## 统一证据契约
+
+```json
+{
+  "schema_version": "magni.evidence.v1",
+  "passed": false,
+  "tool": "magni_interference_check",
+  "library_version": "hermod-magni-interference@0.1.0",
+  "evidence": [{ "kind": "verdict", "detail": "1 violation(s)." }],
+  "errors": [{ "code": "OUT_OF_ENCLOSURE", "message": "J1 is not fully inside the enclosure interior.", "refDes": "J1" }],
+  "details": { "component_count": 1, "violations": [] }
+}
+```
+
+Node 侧 `parseMagniResult` 校验契约；不合规输出直接失败。
+
+## 事件回流
+
+每次工具执行后发布 `hermod/executor-result`，Kvasir 监听失败并写入 B 级留痕。
+
+## 子进程管理
+
+与 Thor 相同的 `PythonRunner` 约束：`ctx.effect` 卸载清理、`exec.signal` 取消、超时强杀、输出上限、`python3 -I`、脚本名/路径校验。该 runner 目前与 Thor 各自维护，后续可抽取为共享包。
+
+## 配置
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `pythonPath` | `python3` | Python 解释器 |
+| `scriptsDir` | 包内 `scripts/` | Python 脚本目录 |
+| `timeoutMs` | `30000` | 单次脚本硬超时 |
+| `maxOutputBytes` | `1048576` | stdout 捕获上限 |
+
+## 开发
+
+```sh
+cd dsh-hermod-magni
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+测试覆盖：工具注册、环境探测、内部通过、出界、障碍物干涉、组件重叠、间隙不足、非法几何、事件发布。
+
+## 后续
+
+- CadQuery/FreeCAD 安装后接入真实 STEP 几何与 FEA 软约束；
+- 为 FEA 结果增加置信度分档（线性静力：中；热耦合：低）。
