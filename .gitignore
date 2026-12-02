@@ -5,3 +5,4 @@ coverage/
 __pycache__/
 *.tsbuildinfo
 .DS_Store
+*.tgz
