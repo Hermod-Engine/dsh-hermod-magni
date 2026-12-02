@@ -81,8 +81,10 @@ describe('magni tools', () => {
     const { tools } = setup()
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'magni_check_environment',
+      'magni_fea_check',
       'magni_geometry_check',
       'magni_interference_check',
+      'magni_thermal_check',
     ])
   })
 
@@ -93,6 +95,61 @@ describe('magni tools', () => {
     expect(result.tool).toBe('magni_geometry_check')
     expect(result.passed).toBe(false)
     expect(result.errors.map((error) => error.code)).toContain('INVALID_GEOMETRY')
+  })
+
+  it('runs the linear-static beam FEM as a soft constraint', async () => {
+    const { tools } = setup()
+    const passing = await run(tools, 'magni_fea_check', {
+      lengthMm: 80,
+      widthMm: 20,
+      thicknessMm: 2,
+      boundary: 'cantilever',
+      load: { kind: 'point', newtons: 10 },
+      safetyFactorRequired: 2,
+      deflectionLimitMm: 5,
+    })
+    expect(passing.passed).toBe(true)
+    expect(passing.details.confidence).toBe('medium')
+    expect(passing.details.constraint).toBe('soft')
+    expect(passing.details.maxDeflectionMm as number).toBeCloseTo(1.855, 2)
+    expect(passing.details.maxBendingStressMPa as number).toBeCloseTo(60, 0)
+    expect(passing.details.safetyFactor as number).toBeCloseTo(4.6, 1)
+
+    const failing = await run(tools, 'magni_fea_check', {
+      lengthMm: 80,
+      widthMm: 20,
+      thicknessMm: 2,
+      load: { kind: 'point', newtons: 100 },
+      safetyFactorRequired: 2,
+      deflectionLimitMm: 5,
+    })
+    expect(failing.passed).toBe(false)
+    expect(failing.errors.map((error) => error.code)).toContain('STRESS_LIMIT_EXCEEDED')
+    expect(failing.errors.map((error) => error.code)).toContain('DEFLECTION_LIMIT_EXCEEDED')
+  })
+
+  it('runs the thermal resistance check as a low-confidence soft constraint', async () => {
+    const { tools } = setup()
+    const passing = await run(tools, 'magni_thermal_check', {
+      heatW: 20,
+      areaMm2: 900,
+      ambientC: 25,
+      maxTemperatureC: 85,
+      layers: [{ name: 'TIM', thicknessMm: 0.5, conductivityWmK: 3 }],
+    })
+    expect(passing.passed).toBe(true)
+    expect(passing.details.confidence).toBe('low')
+    expect(passing.details.temperatureC as number).toBeCloseTo(28.7, 1)
+
+    const failing = await run(tools, 'magni_thermal_check', {
+      heatW: 20,
+      areaMm2: 900,
+      ambientC: 25,
+      maxTemperatureC: 27,
+      layers: [{ name: 'TIM', thicknessMm: 0.5, conductivityWmK: 3 }],
+    })
+    expect(failing.passed).toBe(false)
+    expect(failing.errors.map((error) => error.code)).toContain('THERMAL_LIMIT_EXCEEDED')
   })
 
   itCad('runs real BRep checks on STEP parts when CadQuery is available', async () => {

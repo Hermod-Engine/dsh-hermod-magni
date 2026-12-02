@@ -182,6 +182,116 @@ export function createGeometryCheckTool(deps: MagniToolDeps): ToolDefinition {
   })
 }
 
+export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_fea_check',
+    description:
+      'Run a linear-static Euler-Bernoulli beam FEM as a soft mechanical constraint. Reports max deflection, bending stress, and safety factor with medium confidence; never blocks on its own.',
+    parameters: {
+      lengthMm: { type: 'number', required: true },
+      widthMm: { type: 'number', required: true },
+      thicknessMm: { type: 'number', required: true },
+      boundary: { type: 'string', enum: ['cantilever', 'simply-supported'] },
+      load: {
+        type: 'object',
+        required: true,
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: ['point', 'distributed'], required: true },
+          newtons: { type: 'number', required: true },
+        },
+      },
+      material: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+          youngsModulusGPa: { type: 'number' },
+          yieldStrengthMPa: { type: 'number' },
+        },
+      },
+      elements: { type: 'integer', description: 'FEM elements in [2, 200]; default 20.' },
+      safetyFactorRequired: { type: 'number', description: 'Default 2.0.' },
+      deflectionLimitMm: { type: 'number' },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return runScript(
+        deps,
+        'magni_fea_check',
+        'fea_beam.py',
+        {
+          lengthMm: args.lengthMm,
+          widthMm: args.widthMm,
+          thicknessMm: args.thicknessMm,
+          ...(args.boundary === undefined ? {} : { boundary: args.boundary }),
+          load: args.load,
+          ...(args.material === undefined ? {} : { material: args.material }),
+          ...(args.elements === undefined ? {} : { elements: args.elements }),
+          ...(args.safetyFactorRequired === undefined
+            ? {}
+            : { safetyFactorRequired: args.safetyFactorRequired }),
+          ...(args.deflectionLimitMm === undefined
+            ? {}
+            : { deflectionLimitMm: args.deflectionLimitMm }),
+        },
+        exec,
+      )
+    },
+  })
+}
+
+export function createThermalCheckTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_thermal_check',
+    description:
+      'Estimate steady-state temperature through a layer stack using a 1D thermal resistance network. Low-confidence soft constraint for early thermal screening, not a coupled FEA.',
+    parameters: {
+      heatW: { type: 'number', required: true },
+      areaMm2: { type: 'number', required: true },
+      ambientC: { type: 'number' },
+      maxTemperatureC: { type: 'number' },
+      layers: {
+        type: 'array',
+        required: true,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string' },
+            thicknessMm: { type: 'number', required: true },
+            conductivityWmK: { type: 'number', required: true },
+          },
+        },
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return runScript(
+        deps,
+        'magni_thermal_check',
+        'thermal.py',
+        {
+          heatW: args.heatW,
+          areaMm2: args.areaMm2,
+          ...(args.ambientC === undefined ? {} : { ambientC: args.ambientC }),
+          ...(args.maxTemperatureC === undefined
+            ? {}
+            : { maxTemperatureC: args.maxTemperatureC }),
+          layers: args.layers,
+        },
+        exec,
+      )
+    },
+  })
+}
+
 export function createInterferenceCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_interference_check',

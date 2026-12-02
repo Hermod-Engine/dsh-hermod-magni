@@ -9,6 +9,8 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 | `magni_check_environment` | 探测 CadQuery / OCP / FreeCAD / `freecadcmd` | 无 |
 | `magni_interference_check` | AABB 容纳、障碍物干涉、组件重叠、间隙校核 | 仅 Python 标准库 |
 | `magni_geometry_check` | 导入 STEP，BRep 体积级容纳/干涉检查与 AABB 间隙检查 | CadQuery / OCP |
+| `magni_fea_check` | 线性静力 Euler-Bernoulli 梁 FEM：挠度、弯曲应力、安全系数（软约束，medium） | 仅 Python 标准库 |
+| `magni_thermal_check` | 一维稳态热阻网络：温升与温度上限（软约束，low） | 仅 Python 标准库 |
 
 本机已安装 CadQuery 2.8（Python 3.14 venv），`magni_check_environment` 会报告真实版本；未安装时 `magni_geometry_check` 返回结构化 `CADQUERY_MISSING`。`magni_interference_check` 始终可用，作为无 CAD 内核时的保守退化路径。
 
@@ -70,6 +72,24 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 
 真实 DSH 验证（CadQuery 2.8.0 / OCP 7.9.3.1）：Thor 导出的 KiCad 板 STEP（体积 612 mm³）与独立零件可正常通过；两个重叠零件报 `COMPONENT_OVERLAP`（300 mm³），越界零件报 `OUT_OF_ENCLOSURE`（488 mm³ 在外壳外）。
 
+## FEA 与热软约束
+
+`magni_fea_check`（`linear-static-beam`）：
+
+- 2 DOF/节点的 Euler-Bernoulli 梁单元，一致节点载荷，纯 Python 高斯消元；
+- 支持 `cantilever`（端部集中力/均布载荷）与 `simply-supported`（跨中集中力/均布载荷）；
+- 输出 `maxDeflectionMm`、`maxBendingStressMPa`、`safetyFactor`，与 `safetyFactorRequired`、可选 `deflectionLimitMm` 比较；
+- 材料默认 Al6061-T6（E=69 GPa，屈服 276 MPa），可覆盖；
+- **软约束**：`details.constraint="soft"`、`details.confidence="medium"`；失败码 `STRESS_LIMIT_EXCEEDED` / `DEFLECTION_LIMIT_EXCEEDED` 供下游参考，不单独构成硬门禁。
+
+`magni_thermal_check`（`1d-thermal-resistance`）：
+
+- 串联热阻 `R = t / (k·A)`，`ΔT = Q·ΣR`；
+- 支持多层（TIM、外壳、散热器）与 `maxTemperatureC` 上限；
+- **低置信度软约束**：`confidence="low"`，忽略扩散热阻与接触热阻；失败码 `THERMAL_LIMIT_EXCEEDED`。
+
+两者不依赖 CadQuery，系统 `python3` 即可运行。真实 DSH 验证：80×20×2 mm 铝悬臂梁端部 10 N → 挠度 1.855 mm、应力 60 MPa、安全系数 4.6；热阻样例（0.5 mm / 3 W·m⁻¹·K⁻¹，900 mm²，20 W）→ 28.7 °C。
+
 ## 统一证据契约
 
 ```json
@@ -113,7 +133,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、事件发布。
+测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
 
 本地用仓库 venv 跑真实 CAD 测试：
 
@@ -126,5 +146,6 @@ MAGNI_TEST_PYTHON="$PWD/.venv/bin/python" pnpm test
 
 ## 后续
 
-- 接入 FEA 软约束（线性静力：中；热耦合：低）；
-- 支持从 KiCad STEP 直接读取板级装配并做跨域（电子 ↔ 机械）检查。
+- 将壳体/安装点几何自动映射为梁或壳单元，减少手工参数；
+- 支持从 KiCad STEP 直接读取板级装配并做跨域（电子 ↔ 机械）检查；
+- 引入外部求解器（CalculiX 等）时仍保持当前低置信度标注与软约束语义。

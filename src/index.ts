@@ -13,8 +13,10 @@ import type { MagniResult } from './evidence.js'
 import { PythonRunner } from './python-runner.js'
 import {
   createCheckEnvironmentTool,
+  createFeaCheckTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
+  createThermalCheckTool,
 } from './tools.js'
 
 export const name = 'hermod-magni'
@@ -46,8 +48,10 @@ export type {
 
 export {
   createCheckEnvironmentTool,
+  createFeaCheckTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
+  createThermalCheckTool,
 } from './tools.js'
 export type { MagniToolDeps } from './tools.js'
 export type { ExecutorResultEvent } from './events.js'
@@ -73,9 +77,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createCheckEnvironmentTool(deps))
   ctx.tools.register(createInterferenceCheckTool(deps))
   ctx.tools.register(createGeometryCheckTool(deps))
+  ctx.tools.register(createFeaCheckTool(deps))
+  ctx.tools.register(createThermalCheckTool(deps))
 
   ctx.logger(name).info(
-    'registered magni_check_environment, magni_interference_check, and magni_geometry_check (python=%s, scripts=%s)',
+    'registered 5 Magni tools (environment, AABB, STEP geometry, FEA, thermal; python=%s, scripts=%s)',
     config.pythonPath,
     config.scriptsDir,
   )
