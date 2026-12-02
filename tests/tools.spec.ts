@@ -45,6 +45,9 @@ function setup(overrides: Partial<Config> = {}): {
     effect(setupEffect: () => () => void) {
       return setupEffect()
     },
+    provide() {
+      return () => {}
+    },
     logger: () => ({
       error() {},
       warn() {},

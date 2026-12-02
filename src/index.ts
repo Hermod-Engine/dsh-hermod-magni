@@ -11,6 +11,7 @@ import './events.js'
 import { Config } from './config.js'
 import type { MagniResult } from './evidence.js'
 import { PythonRunner } from './python-runner.js'
+import { MAGNI_SERVICE, MagniService } from './service.js'
 import {
   createCheckEnvironmentTool,
   createFeaCheckTool,
@@ -25,6 +26,8 @@ export const inject = ['tools']
 export { Config }
 
 export { PythonRunner } from './python-runner.js'
+export { MAGNI_SERVICE, MagniService } from './service.js'
+export type { GeometryCheckRequest, InterferenceCheckRequest } from './service.js'
 export type {
   PythonRunnerConfig,
   RunnerFailure,
@@ -73,7 +76,9 @@ export function apply(ctx: Context, config: Config): void {
     })
   }
 
-  const deps = { runner, onResult }
+  const service = new MagniService(runner, onResult)
+  ctx.provide(MAGNI_SERVICE, service)
+  const deps = { service }
   ctx.tools.register(createCheckEnvironmentTool(deps))
   ctx.tools.register(createInterferenceCheckTool(deps))
   ctx.tools.register(createGeometryCheckTool(deps))

@@ -90,6 +90,22 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 
 两者不依赖 CadQuery，系统 `python3` 即可运行。真实 DSH 验证：80×20×2 mm 铝悬臂梁端部 10 N → 挠度 1.855 mm、应力 60 MPa、安全系数 4.6；热阻样例（0.5 mm / 3 W·m⁻¹·K⁻¹，900 mm²，20 W）→ 28.7 °C。
 
+## 服务契约
+
+插件通过 `ctx.provide('hermodMechanical', new MagniService(runner, onResult))` 暴露执行器能力：
+
+```ts
+interface MagniService {
+  checkEnvironment(signal): Promise<MagniResult>
+  geometryCheck({ parts, enclosure? }, signal): Promise<MagniResult>
+  interferenceCheck({ components, enclosure }, signal): Promise<MagniResult>
+  feaCheck(input, signal): Promise<MagniResult>
+  thermalCheck(input, signal): Promise<MagniResult>
+}
+```
+
+Heimdall 的 `mechanical` 阶段用 `stepPath` 构造 `parts: [{ id: 'assembly', stepPath }]` 并传入契约中的 `enclosure`，required 失败会阻断阶段推进。工具与门禁共用同一服务，事件回流一致。
+
 ## 统一证据契约
 
 ```json

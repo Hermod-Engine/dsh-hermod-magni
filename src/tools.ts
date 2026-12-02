@@ -1,20 +1,13 @@
 import {
   defineTool,
   type ToolDefinition,
-  type ToolRunContext,
   type ValueSchemaSpec,
 } from '@deepseek-ai/dsh-tools'
-import {
-  parseMagniResult,
-  runnerFailureResult,
-  type MagniResult,
-} from './evidence.js'
-import type { PythonRunner } from './python-runner.js'
+import type { MagniResult } from './evidence.js'
+import type { MagniService } from './service.js'
 
 export interface MagniToolDeps {
-  runner: PythonRunner
-  /** Kvasir consumes `hermod/executor-result`; absent in unit tests. */
-  onResult?: (result: MagniResult) => void
+  service: MagniService
 }
 
 const MAGNI_RESULT_SCHEMA = {
@@ -71,30 +64,6 @@ function renderMagniResult(_args: unknown, value: MagniResult): { type: 'text'; 
   ]
 }
 
-async function runScript(
-  deps: MagniToolDeps,
-  tool: string,
-  script: string,
-  input: unknown,
-  exec: ToolRunContext,
-): Promise<MagniResult> {
-  const result = await deps.runner.run(script, input, exec.signal)
-  if (!result.ok) {
-    if (result.code === 'ABORTED') exec.signal.throwIfAborted()
-    const failure = runnerFailureResult(
-      tool,
-      result.code,
-      result.message,
-      result.stderr.length > 0 ? result.stderr : undefined,
-    )
-    deps.onResult?.(failure)
-    return failure
-  }
-  const parsed = parseMagniResult(result.value)
-  deps.onResult?.(parsed)
-  return parsed
-}
-
 export function createCheckEnvironmentTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_check_environment',
@@ -106,7 +75,7 @@ export function createCheckEnvironmentTool(deps: MagniToolDeps): ToolDefinition 
       render: renderMagniResult,
     },
     async execute(_args, exec) {
-      return runScript(deps, 'magni_check_environment', 'env_probe.py', {}, exec)
+      return await deps.service.checkEnvironment(exec.signal)
     },
   })
 }
@@ -168,15 +137,12 @@ export function createGeometryCheckTool(deps: MagniToolDeps): ToolDefinition {
       render: renderMagniResult,
     },
     async execute(args, exec) {
-      return runScript(
-        deps,
-        'magni_geometry_check',
-        'step_geometry.py',
+      return await deps.service.geometryCheck(
         {
           parts: args.parts,
           ...(args.enclosure === undefined ? {} : { enclosure: args.enclosure }),
         },
-        exec,
+        exec.signal,
       )
     },
   })
@@ -219,10 +185,7 @@ export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
       render: renderMagniResult,
     },
     async execute(args, exec) {
-      return runScript(
-        deps,
-        'magni_fea_check',
-        'fea_beam.py',
+      return await deps.service.feaCheck(
         {
           lengthMm: args.lengthMm,
           widthMm: args.widthMm,
@@ -238,7 +201,7 @@ export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
             ? {}
             : { deflectionLimitMm: args.deflectionLimitMm }),
         },
-        exec,
+        exec.signal,
       )
     },
   })
@@ -273,10 +236,7 @@ export function createThermalCheckTool(deps: MagniToolDeps): ToolDefinition {
       render: renderMagniResult,
     },
     async execute(args, exec) {
-      return runScript(
-        deps,
-        'magni_thermal_check',
-        'thermal.py',
+      return await deps.service.thermalCheck(
         {
           heatW: args.heatW,
           areaMm2: args.areaMm2,
@@ -286,7 +246,7 @@ export function createThermalCheckTool(deps: MagniToolDeps): ToolDefinition {
             : { maxTemperatureC: args.maxTemperatureC }),
           layers: args.layers,
         },
-        exec,
+        exec.signal,
       )
     },
   })
@@ -350,12 +310,9 @@ export function createInterferenceCheckTool(deps: MagniToolDeps): ToolDefinition
       render: renderMagniResult,
     },
     async execute(args, exec) {
-      return runScript(
-        deps,
-        'magni_interference_check',
-        'interference.py',
+      return await deps.service.interferenceCheck(
         { components: args.components, enclosure: args.enclosure },
-        exec,
+        exec.signal,
       )
     },
   })
