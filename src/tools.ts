@@ -148,6 +148,43 @@ export function createGeometryCheckTool(deps: MagniToolDeps): ToolDefinition {
   })
 }
 
+export function createExportMeshTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_export_mesh',
+    description:
+      'Tessellate one STEP shape through CadQuery/OCP and return a bounded render mesh (vertices, triangle indices, bounds, tolerance) in details for real-geometry previews.',
+    parameters: {
+      stepPath: {
+        type: 'string',
+        required: true,
+        description: 'Absolute path to the STEP file to tessellate.',
+      },
+      tolerance: {
+        type: 'number',
+        description: 'Initial linear deflection in millimetres; default 0.2.',
+      },
+      maxTriangles: {
+        type: 'integer',
+        description: 'Upper bound on output triangles; default 30000.',
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.exportMesh(
+        {
+          stepPath: args.stepPath,
+          ...(args.tolerance === undefined ? {} : { tolerance: args.tolerance }),
+          ...(args.maxTriangles === undefined ? {} : { maxTriangles: args.maxTriangles }),
+        },
+        exec.signal,
+      )
+    },
+  })
+}
+
 export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_fea_check',

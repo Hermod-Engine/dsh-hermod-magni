@@ -2,13 +2,14 @@
 
 Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与子进程 I/O；几何计算全部在 `scripts/*.py`。
 
-## 当前状态（Milestone 4-B2）
+## 当前状态（Milestone 9 P4：STEP 网格）
 
 | 工具 | 作用 | 依赖 |
 |---|---|---|
 | `magni_check_environment` | 探测 CadQuery / OCP / FreeCAD / `freecadcmd` | 无 |
 | `magni_interference_check` | AABB 容纳、障碍物干涉、组件重叠、间隙校核 | 仅 Python 标准库 |
 | `magni_geometry_check` | 导入 STEP，BRep 体积级容纳/干涉检查与 AABB 间隙检查 | CadQuery / OCP |
+| `magni_export_mesh` | 把 STEP 细分为渲染网格（顶点/三角索引/包围盒），自动降精度以满足输出上限 | CadQuery / OCP |
 | `magni_fea_check` | 线性静力 Euler-Bernoulli 梁 FEM：挠度、弯曲应力、安全系数（软约束，medium） | 仅 Python 标准库 |
 | `magni_thermal_check` | 一维稳态热阻网络：温升与温度上限（软约束，low） | 仅 Python 标准库 |
 
@@ -149,7 +150,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
+测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与 STEP 网格细分（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
 
 本地用仓库 venv 跑真实 CAD 测试：
 

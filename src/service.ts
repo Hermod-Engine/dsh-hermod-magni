@@ -25,6 +25,12 @@ export interface InterferenceCheckRequest {
   enclosure: unknown
 }
 
+export interface MeshRequest {
+  stepPath: string
+  tolerance?: number
+  maxTriangles?: number
+}
+
 export class MagniService {
   readonly #runner: PythonRunner
   readonly #onResult: ((result: MagniResult) => void) | undefined
@@ -94,6 +100,20 @@ export class MagniService {
 
   async thermalCheck(input: unknown, signal: AbortSignal): Promise<MagniResult> {
     return await this.#run('magni_thermal_check', 'thermal.py', input, signal)
+  }
+
+  /** Tessellate one STEP shape for the canvas' real-geometry viewer. */
+  async exportMesh(request: MeshRequest, signal: AbortSignal): Promise<MagniResult> {
+    return await this.#run(
+      'magni_export_mesh',
+      'step_mesh.py',
+      {
+        stepPath: request.stepPath,
+        ...(request.tolerance === undefined ? {} : { tolerance: request.tolerance }),
+        ...(request.maxTriangles === undefined ? {} : { maxTriangles: request.maxTriangles }),
+      },
+      signal,
+    )
   }
 }
 

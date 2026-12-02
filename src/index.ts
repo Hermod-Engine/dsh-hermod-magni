@@ -14,6 +14,7 @@ import { PythonRunner } from './python-runner.js'
 import { MAGNI_SERVICE, MagniService } from './service.js'
 import {
   createCheckEnvironmentTool,
+  createExportMeshTool,
   createFeaCheckTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
@@ -27,7 +28,7 @@ export { Config }
 
 export { PythonRunner } from './python-runner.js'
 export { MAGNI_SERVICE, MagniService } from './service.js'
-export type { GeometryCheckRequest, InterferenceCheckRequest } from './service.js'
+export type { GeometryCheckRequest, InterferenceCheckRequest, MeshRequest } from './service.js'
 export type {
   PythonRunnerConfig,
   RunnerFailure,
@@ -51,6 +52,7 @@ export type {
 
 export {
   createCheckEnvironmentTool,
+  createExportMeshTool,
   createFeaCheckTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
@@ -64,6 +66,9 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => () => runner.dispose())
 
   const onResult = (result: MagniResult): void => {
+    // Mesh payloads are rendering data, not gate evidence; keep them off the
+    // shared executor-event bus so Kvasir never receives megabyte details.
+    if (result.tool === 'magni_export_mesh') return
     ctx.emit('hermod/executor-result', {
       at: new Date().toISOString(),
       executor: 'magni',
@@ -82,11 +87,12 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createCheckEnvironmentTool(deps))
   ctx.tools.register(createInterferenceCheckTool(deps))
   ctx.tools.register(createGeometryCheckTool(deps))
+  ctx.tools.register(createExportMeshTool(deps))
   ctx.tools.register(createFeaCheckTool(deps))
   ctx.tools.register(createThermalCheckTool(deps))
 
   ctx.logger(name).info(
-    'registered 5 Magni tools (environment, AABB, STEP geometry, FEA, thermal; python=%s, scripts=%s)',
+    'registered 6 Magni tools (environment, AABB, STEP geometry, STEP mesh, FEA, thermal; python=%s, scripts=%s)',
     config.pythonPath,
     config.scriptsDir,
   )

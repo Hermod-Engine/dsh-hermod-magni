@@ -84,6 +84,7 @@ describe('magni tools', () => {
     const { tools } = setup()
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'magni_check_environment',
+      'magni_export_mesh',
       'magni_fea_check',
       'magni_geometry_check',
       'magni_interference_check',
@@ -183,6 +184,29 @@ describe('magni tools', () => {
     })
     expect(outside.passed).toBe(false)
     expect(outside.errors.map((error) => error.code)).toContain('OUT_OF_ENCLOSURE')
+  }, 30_000)
+
+  itCad('tessellates a STEP part into a render mesh when CadQuery is available', async () => {
+    const { tools } = setup({ pythonPath: VENV_PYTHON })
+    const result = await run(tools, 'magni_export_mesh', {
+      stepPath: join(FIXTURES_DIR, 'part-a.step'),
+      tolerance: 0.2,
+      maxTriangles: 5_000,
+    })
+
+    expect(result.passed).toBe(true)
+    expect(result.tool).toBe('magni_export_mesh')
+    const details = result.details as {
+      triangleCount: number
+      vertexCount: number
+      vertices: number[]
+      indices: number[]
+      bounds: { min: number[]; max: number[] }
+    }
+    expect(details.triangleCount).toBeGreaterThan(0)
+    expect(details.vertices).toHaveLength(details.vertexCount * 3)
+    expect(details.indices).toHaveLength(details.triangleCount * 3)
+    expect(details.bounds.min).toHaveLength(3)
   }, 30_000)
 
   it('reports the real CAD toolchain without crashing', async () => {
