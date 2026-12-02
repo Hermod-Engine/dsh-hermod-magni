@@ -26,7 +26,8 @@ export interface InterferenceCheckRequest {
 }
 
 export interface MeshRequest {
-  stepPath: string
+  stepPath?: string
+  parts?: { id: string; stepPath: string }[]
   tolerance?: number
   maxTriangles?: number
 }
@@ -108,7 +109,8 @@ export class MagniService {
       'magni_export_mesh',
       'step_mesh.py',
       {
-        stepPath: request.stepPath,
+        ...(request.stepPath === undefined ? {} : { stepPath: request.stepPath }),
+        ...(request.parts === undefined ? {} : { parts: request.parts }),
         ...(request.tolerance === undefined ? {} : { tolerance: request.tolerance }),
         ...(request.maxTriangles === undefined ? {} : { maxTriangles: request.maxTriangles }),
       },

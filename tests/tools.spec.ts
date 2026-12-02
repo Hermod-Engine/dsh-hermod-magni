@@ -177,6 +177,11 @@ describe('magni tools', () => {
     })
     expect(overlap.passed).toBe(false)
     expect(overlap.errors.map((error) => error.code)).toContain('COMPONENT_OVERLAP')
+    const regions = overlap.details.interferenceRegions as
+      | { a: string; b: string; min: number[]; max: number[] }[]
+    expect(regions).toHaveLength(1)
+    expect(regions[0]).toMatchObject({ a: 'A', b: 'B' })
+    expect(regions[0]!.min).toHaveLength(3)
 
     const outside = await run(tools, 'magni_geometry_check', {
       parts: [part('A', 'part-a.step')],
@@ -202,11 +207,33 @@ describe('magni tools', () => {
       vertices: number[]
       indices: number[]
       bounds: { min: number[]; max: number[] }
+      parts: { id: string; indexOffset: number; indexCount: number }[]
     }
     expect(details.triangleCount).toBeGreaterThan(0)
     expect(details.vertices).toHaveLength(details.vertexCount * 3)
     expect(details.indices).toHaveLength(details.triangleCount * 3)
     expect(details.bounds.min).toHaveLength(3)
+    expect(details.parts).toHaveLength(1)
+
+    const assembly = await run(tools, 'magni_export_mesh', {
+      parts: [
+        { id: 'A', stepPath: join(FIXTURES_DIR, 'part-a.step') },
+        { id: 'B', stepPath: join(FIXTURES_DIR, 'part-b.step') },
+      ],
+      tolerance: 0.2,
+      maxTriangles: 5_000,
+    })
+    expect(assembly.passed).toBe(true)
+    const merged = assembly.details as {
+      partCount: number
+      parts: { id: string; vertexOffset: number; indexOffset: number; indexCount: number }[]
+      indices: number[]
+    }
+    expect(merged.partCount).toBe(2)
+    expect(merged.parts.map((part) => part.id)).toEqual(['A', 'B'])
+    expect(merged.parts[1]!.vertexOffset).toBeGreaterThan(0)
+    expect(merged.parts[1]!.indexOffset).toBe(merged.parts[0]!.indexCount)
+    expect(merged.indices.length).toBeGreaterThan(merged.parts[1]!.indexOffset)
   }, 30_000)
 
   it('reports the real CAD toolchain without crashing', async () => {

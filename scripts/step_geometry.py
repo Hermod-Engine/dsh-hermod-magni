@@ -89,6 +89,41 @@ def common_volume(first, second):
     return None if volume is None else abs(float(volume))
 
 
+def common_region(first, second):
+    """Return (volume, bounds) for the exact intersection, or (None, None)."""
+    try:
+        common = first.intersect(second)
+    except Exception:  # noqa: BLE001
+        return None, None
+    if common is None:
+        return 0.0, None
+    try:
+        volume = common.Volume()
+    except Exception:  # noqa: BLE001
+        return None, None
+    if volume is None:
+        return 0.0, None
+    volume = abs(float(volume))
+    if volume <= 0.0:
+        return 0.0, None
+    try:
+        box = common.BoundingBox()
+    except Exception:  # noqa: BLE001
+        box = None
+    return volume, box
+
+
+def region_dict(kind, first_id, second_id, volume, box):
+    return {
+        "kind": kind,
+        "a": first_id,
+        "b": second_id,
+        "volume": round(float(volume), 3),
+        "min": [round(float(box.xmin), 4), round(float(box.ymin), 4), round(float(box.zmin), 4)],
+        "max": [round(float(box.xmax), 4), round(float(box.ymax), 4), round(float(box.zmax), 4)],
+    }
+
+
 def box_shape(cq, box):
     minimum, maximum = box
     size = tuple(maximum[i] - minimum[i] for i in range(3))
@@ -277,7 +312,7 @@ def check(request):
         left_id, left_shape, left_box, _left_clearance = loaded[left]
         for right in range(left + 1, len(loaded)):
             right_id, right_shape, right_box, _right_clearance = loaded[right]
-            volume = common_volume(left_shape, right_shape)
+            volume, region_box = common_region(left_shape, right_shape)
             if volume is None:
                 errors.append(
                     {
@@ -297,6 +332,10 @@ def check(request):
                         "refDes": left_id,
                     }
                 )
+                if region_box is not None:
+                    details.setdefault("interferenceRegions", []).append(
+                        region_dict("component", left_id, right_id, volume, region_box)
+                    )
             elif aabb_gap(left_box, right_box) <= VOLUME_EPSILON:
                 errors.append(
                     {
@@ -311,7 +350,7 @@ def check(request):
 
     for part_id, shape, box, clearance in loaded:
         for obstacle_id, obstacle_box, obstacle_shape in obstacles:
-            volume = common_volume(shape, obstacle_shape)
+            volume, region_box = common_region(shape, obstacle_shape)
             if volume is None:
                 errors.append(
                     {
@@ -334,6 +373,10 @@ def check(request):
                         "refDes": part_id,
                     }
                 )
+                if region_box is not None:
+                    details.setdefault("interferenceRegions", []).append(
+                        region_dict("obstacle", part_id, obstacle_id, volume, region_box)
+                    )
                 continue
             gap = aabb_gap(box, _bbox_of(obstacle_box))
             if gap < clearance - VOLUME_EPSILON:

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Tessellate one STEP shape into a compact render mesh through CadQuery/OCP.
+"""Tessellate one STEP shape or a multi-part assembly into a render mesh.
 
 Reads one JSON request on stdin and writes one JSON evidence object on stdout.
-The canvas panel renders `details.vertices` / `details.indices` directly; the
-tolerance is coarsened automatically so the payload stays under the runner's
-stdout budget.
+The canvas panel renders `details.vertices` / `details.indices` and uses
+`details.parts` to colour each component separately. When the payload would
+exceed the runner's stdout budget, tolerance is coarsened automatically.
 
-Request: {stepPath, tolerance?, maxTriangles?}
+Request: {stepPath | parts: [{id, stepPath}], tolerance?, maxTriangles?}
 """
 
 import json
@@ -55,12 +55,95 @@ def read_number(raw, key, default, minimum):
     return value
 
 
-def bounds_of(shape):
-    box = shape.BoundingBox()
+def box_dict(box):
     return {
         "min": [round(float(box.xmin), 4), round(float(box.ymin), 4), round(float(box.zmin), 4)],
         "max": [round(float(box.xmax), 4), round(float(box.ymax), 4), round(float(box.zmax), 4)],
     }
+
+
+def union_bounds(shapes):
+    bounds = None
+    for shape in shapes:
+        box = shape.BoundingBox()
+        if bounds is None:
+            bounds = [box.xmin, box.ymin, box.zmin, box.xmax, box.ymax, box.zmax]
+        else:
+            bounds = [
+                min(bounds[0], box.xmin),
+                min(bounds[1], box.ymin),
+                min(bounds[2], box.zmin),
+                max(bounds[3], box.xmax),
+                max(bounds[4], box.ymax),
+                max(bounds[5], box.zmax),
+            ]
+    return {
+        "min": [round(bounds[0], 4), round(bounds[1], 4), round(bounds[2], 4)],
+        "max": [round(bounds[3], 4), round(bounds[4], 4), round(bounds[5], 4)],
+    }
+
+
+def read_parts(request):
+    raw_parts = request.get("parts")
+    if raw_parts is not None:
+        if not isinstance(raw_parts, list) or not raw_parts:
+            raise ValueError("parts must be a non-empty array.")
+        parts = []
+        for index, raw in enumerate(raw_parts):
+            if not isinstance(raw, dict):
+                raise ValueError(f"parts[{index}] must be an object.")
+            part_id = raw.get("id")
+            step_path = raw.get("stepPath")
+            if not isinstance(part_id, str) or not part_id.strip():
+                part_id = f"part-{index + 1}"
+            if not isinstance(step_path, str) or not step_path.strip():
+                raise ValueError(f"parts[{index}].stepPath must be a non-empty string.")
+            if not os.path.isfile(step_path):
+                raise FileNotFoundError(f"STEP file does not exist: {step_path}")
+            parts.append((part_id, step_path))
+        return parts
+
+    step_path = request.get("stepPath")
+    if not isinstance(step_path, str) or not step_path.strip():
+        raise ValueError("stepPath or parts must be provided.")
+    if not os.path.isfile(step_path):
+        raise FileNotFoundError(f"STEP file does not exist: {step_path}")
+    return [(os.path.splitext(os.path.basename(step_path))[0], step_path)]
+
+
+def build_mesh(shapes, tolerance, max_triangles):
+    per_part_cap = max(100, max_triangles // max(1, len(shapes)))
+    vertices_out = []
+    indices_out = []
+    part_meta = []
+    truncated = 0
+
+    for part_id, shape in shapes:
+        vertices, triangles = shape.tessellate(tolerance, min(0.5, tolerance))
+        if len(triangles) > per_part_cap:
+            truncated += len(triangles) - per_part_cap
+            triangles = triangles[:per_part_cap]
+        vertex_offset = len(vertices_out) // 3
+        index_offset = len(indices_out)
+        for vertex in vertices:
+            x, y, z = vertex.toTuple()
+            vertices_out.extend((round(float(x), 4), round(float(y), 4), round(float(z), 4)))
+        indices_out.extend(
+            int(index) + vertex_offset for triangle in triangles for index in triangle
+        )
+        part_meta.append(
+            {
+                "id": part_id,
+                "vertexOffset": vertex_offset,
+                "indexOffset": index_offset,
+                "indexCount": len(triangles) * 3,
+                "triangleCount": len(triangles),
+                "vertexCount": len(vertices),
+                "bounds": box_dict(shape.BoundingBox()),
+            }
+        )
+
+    return vertices_out, indices_out, part_meta, truncated
 
 
 def payload_size(details):
@@ -77,17 +160,13 @@ def main():
         fail("INVALID_GEOMETRY", "request must be a JSON object.")
         return
 
-    step_path = request.get("stepPath")
-    if not isinstance(step_path, str) or not step_path.strip():
-        fail("INVALID_GEOMETRY", "stepPath must be a non-empty string.")
-        return
-    if not os.path.isfile(step_path):
-        fail("MESH_FILE_NOT_FOUND", f"STEP file does not exist: {step_path}")
-        return
-
     try:
+        parts = read_parts(request)
         tolerance = read_number(request, "tolerance", DEFAULT_TOLERANCE, 0.001)
         max_triangles = int(read_number(request, "maxTriangles", DEFAULT_MAX_TRIANGLES, 100))
+    except FileNotFoundError as exc:
+        fail("MESH_FILE_NOT_FOUND", str(exc))
+        return
     except ValueError as exc:
         fail("INVALID_GEOMETRY", str(exc))
         return
@@ -102,46 +181,44 @@ def main():
         )
         return
 
-    try:
-        shape = cq.importers.importStep(step_path).val()
-    except Exception as exc:  # noqa: BLE001
-        fail("STEP_IMPORT_FAILED", f"could not import STEP shape: {exc}")
-        return
+    shapes = []
+    evidence = []
+    for part_id, step_path in parts:
+        try:
+            shape = cq.importers.importStep(step_path).val()
+        except Exception as exc:  # noqa: BLE001
+            fail("STEP_IMPORT_FAILED", f"{part_id}: could not import STEP shape: {exc}")
+            return
+        shapes.append((part_id, shape))
+        evidence.append({"kind": "source", "detail": f"{part_id}: {os.path.basename(step_path)}"})
 
-    evidence = [{"kind": "source", "detail": os.path.basename(step_path)}]
     attempts = 0
-    truncated = 0
     while True:
         attempts += 1
+        vertices, indices, part_meta, truncated = build_mesh(
+            shapes, tolerance, max_triangles
+        )
         try:
-            vertices, triangles = shape.tessellate(tolerance, min(0.5, tolerance))
+            bounds = union_bounds([shape for _part_id, shape in shapes])
         except Exception as exc:  # noqa: BLE001
-            fail("TESSELLATION_FAILED", f"tessellation failed: {exc}")
+            fail("TESSELLATION_FAILED", f"bounding box failed: {exc}")
             return
 
-        if len(triangles) > max_triangles:
-            truncated = len(triangles) - max_triangles
-            triangles = triangles[:max_triangles]
-
-        flat_vertices = []
-        for vertex in vertices:
-            x, y, z = vertex.toTuple()
-            flat_vertices.extend((round(float(x), 4), round(float(y), 4), round(float(z), 4)))
-        flat_indices = [int(index) for triangle in triangles for index in triangle]
-
+        total_triangles = sum(part["triangleCount"] for part in part_meta)
         details = {
             "ruleset": "step-mesh-v1",
             "confidence": "high",
             "cadquery_version": getattr(cq, "__version__", "unknown"),
-            "stepPath": step_path,
+            "partCount": len(part_meta),
             "tolerance": round(tolerance, 4),
             "attempts": attempts,
-            "vertexCount": len(vertices),
-            "triangleCount": len(triangles),
+            "vertexCount": len(vertices) // 3,
+            "triangleCount": total_triangles,
             "truncatedTriangles": truncated,
-            "bounds": bounds_of(shape),
-            "vertices": flat_vertices,
-            "indices": flat_indices,
+            "bounds": bounds,
+            "parts": part_meta,
+            "vertices": vertices,
+            "indices": indices,
         }
 
         if payload_size(details) <= JSON_BUDGET or attempts >= 8:
@@ -159,7 +236,10 @@ def main():
     evidence.append(
         {
             "kind": "mesh",
-            "detail": f"{len(triangles)} triangles, {len(vertices)} vertices at tolerance {round(tolerance, 4)} mm.",
+            "detail": (
+                f"{len(part_meta)} part(s), {total_triangles} triangles, "
+                f"{details['vertexCount']} vertices at tolerance {round(tolerance, 4)} mm."
+            ),
         }
     )
     emit(True, evidence, [], details)

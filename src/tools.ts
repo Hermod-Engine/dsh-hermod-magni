@@ -152,12 +152,23 @@ export function createExportMeshTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_export_mesh',
     description:
-      'Tessellate one STEP shape through CadQuery/OCP and return a bounded render mesh (vertices, triangle indices, bounds, tolerance) in details for real-geometry previews.',
+      'Tessellate one STEP shape or a multi-part assembly through CadQuery/OCP and return a bounded render mesh (vertices, triangle indices, per-part offsets, bounds) in details for real-geometry previews.',
     parameters: {
       stepPath: {
         type: 'string',
-        required: true,
-        description: 'Absolute path to the STEP file to tessellate.',
+        description: 'Absolute path to one STEP file; omit when passing parts.',
+      },
+      parts: {
+        type: 'array',
+        description: 'Assembly parts: {id, stepPath}. Merged into one mesh with per-part offsets.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            stepPath: { type: 'string', required: true },
+          },
+        },
       },
       tolerance: {
         type: 'number',
@@ -175,7 +186,8 @@ export function createExportMeshTool(deps: MagniToolDeps): ToolDefinition {
     async execute(args, exec) {
       return await deps.service.exportMesh(
         {
-          stepPath: args.stepPath,
+          ...(args.stepPath === undefined ? {} : { stepPath: args.stepPath }),
+          ...(args.parts === undefined ? {} : { parts: args.parts }),
           ...(args.tolerance === undefined ? {} : { tolerance: args.tolerance }),
           ...(args.maxTriangles === undefined ? {} : { maxTriangles: args.maxTriangles }),
         },
