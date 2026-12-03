@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -84,6 +85,7 @@ describe('magni tools', () => {
     const { tools } = setup()
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'magni_check_environment',
+      'magni_export_drawing',
       'magni_export_mesh',
       'magni_fea_check',
       'magni_geometry_check',
@@ -235,6 +237,68 @@ describe('magni tools', () => {
     expect(merged.parts[1]!.indexOffset).toBe(merged.parts[0]!.indexCount)
     expect(merged.indices.length).toBeGreaterThan(merged.parts[1]!.indexOffset)
   }, 30_000)
+
+  itCad('exports a hidden-line SVG drawing from a STEP part', async () => {
+    const { tools } = setup({ pythonPath: VENV_PYTHON })
+    const outDir = mkdtempSync(join(tmpdir(), 'magni-drawing-'))
+    const outputPath = join(outDir, 'part-a-drawing.svg')
+
+    const result = await run(tools, 'magni_export_drawing', {
+      stepPath: join(FIXTURES_DIR, 'part-a.step'),
+      view: 'top',
+      outputPath,
+    })
+
+    expect(result.passed).toBe(true)
+    expect(result.tool).toBe('magni_export_drawing')
+    const details = result.details as {
+      svgPath: string
+      bytes: number
+      format: string
+      view: string
+      partCount: number
+      bounds: { min: number[]; max: number[] }
+    }
+    expect(details.svgPath).toBe(outputPath)
+    expect(details.format).toBe('svg')
+    expect(details.view).toBe('top')
+    expect(details.partCount).toBe(1)
+    expect(details.bytes).toBeGreaterThan(0)
+    expect(details.bounds.min).toHaveLength(3)
+    expect(existsSync(outputPath)).toBe(true)
+    expect(readFileSync(outputPath, 'utf8')).toContain('<svg')
+
+    const assembly = await run(tools, 'magni_export_drawing', {
+      parts: [
+        { id: 'A', stepPath: join(FIXTURES_DIR, 'part-a.step') },
+        { id: 'B', stepPath: join(FIXTURES_DIR, 'part-b.step') },
+      ],
+      outputPath: join(outDir, 'assembly-drawing.svg'),
+    })
+    expect(assembly.passed).toBe(true)
+    expect((assembly.details as { partCount: number }).partCount).toBe(2)
+    expect(existsSync(join(outDir, 'assembly-drawing.svg'))).toBe(true)
+  }, 30_000)
+
+  it('returns DRAWING_SOURCE_MISSING for a missing STEP source', async () => {
+    const { tools } = setup()
+    const result = await run(tools, 'magni_export_drawing', {
+      stepPath: '/tmp/hermod-missing.step',
+      outputPath: '/tmp/hermod-missing-drawing.svg',
+    })
+
+    expect(result.passed).toBe(false)
+    expect(result.errors.map((error) => error.code)).toContain('DRAWING_SOURCE_MISSING')
+  })
+
+  it('rejects unknown drawing views at the schema boundary', async () => {
+    const { tools } = setup()
+    const tool = tools.find((entry) => entry.name === 'magni_export_drawing')
+
+    await expect(
+      tool!.execute({ stepPath: join(FIXTURES_DIR, 'part-a.step'), view: 'back' }, exec()),
+    ).rejects.toThrow(/view/)
+  })
 
   it('reports the real CAD toolchain without crashing', async () => {
     const { tools } = setup()

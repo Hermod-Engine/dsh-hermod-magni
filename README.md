@@ -2,7 +2,7 @@
 
 Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与子进程 I/O；几何计算全部在 `scripts/*.py`。
 
-## 当前状态（Milestone 9 P5：装配体网格）
+## 当前状态（Milestone 16-B：机械图纸导出）
 
 | 工具 | 作用 | 依赖 |
 |---|---|---|
@@ -93,6 +93,10 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 
 两者不依赖 CadQuery，系统 `python3` 即可运行。真实 DSH 验证：80×20×2 mm 铝悬臂梁端部 10 N → 挠度 1.855 mm、应力 60 MPa、安全系数 4.6；热阻样例（0.5 mm / 3 W·m⁻¹·K⁻¹，900 mm²，20 W）→ 28.7 °C。
 
+## 机械图纸导出（`magni_export_drawing`）
+
+`export_drawing.py` 用 CadQuery 的 HLR SVG 导出器把 STEP 实体（或 `parts` 装配）投影为隐藏线图纸：`view` 支持 `iso` / `front` / `top` / `side`，默认 `iso`；`strokeWidth=-1` 让 CadQuery 按视图比例自动取线宽，避免大比例缩放下出现粗黑条。返回 `details.svgPath` / `bytes` / `format` / `view` / `bounds` / `partCount` / `cadquery_version`，SVG 上限 16 MB。错误码：`CADQUERY_MISSING`、`DRAWING_SOURCE_MISSING`（STEP 不存在或无法导入）、`DRAWING_EXPORT_FAILED`、`INVALID_DRAWING`。
+
 ## 服务契约
 
 插件通过 `ctx.provide('hermodMechanical', new MagniService(runner, onResult))` 暴露执行器能力：
@@ -104,6 +108,8 @@ interface MagniService {
   interferenceCheck({ components, enclosure }, signal): Promise<MagniResult>
   feaCheck(input, signal): Promise<MagniResult>
   thermalCheck(input, signal): Promise<MagniResult>
+  exportMesh({ stepPath?, parts?, tolerance?, maxTriangles? }, signal): Promise<MagniResult>
+  exportDrawing({ stepPath?, parts?, view?, outputPath? }, signal): Promise<MagniResult>
 }
 ```
 

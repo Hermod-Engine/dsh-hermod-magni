@@ -197,6 +197,56 @@ export function createExportMeshTool(deps: MagniToolDeps): ToolDefinition {
   })
 }
 
+export function createExportDrawingTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_export_drawing',
+    description:
+      'Project one STEP shape or a multi-part assembly to a hidden-line SVG mechanical drawing through CadQuery/OCP. Returns the SVG path and bounds in details; DRAWING_SOURCE_MISSING / CADQUERY_MISSING are structured results, never crashes.',
+    parameters: {
+      stepPath: {
+        type: 'string',
+        description: 'Absolute path to one STEP file; omit when passing parts.',
+      },
+      parts: {
+        type: 'array',
+        description: 'Assembly parts: {id, stepPath}. Projected as one compound.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            stepPath: { type: 'string', required: true },
+          },
+        },
+      },
+      view: {
+        type: 'string',
+        enum: ['iso', 'front', 'top', 'side'],
+        description: 'Projection direction; default iso.',
+      },
+      outputPath: {
+        type: 'string',
+        description: 'Absolute SVG output path; defaults to <first step>-drawing.svg.',
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.exportDrawing(
+        {
+          ...(args.stepPath === undefined ? {} : { stepPath: args.stepPath }),
+          ...(args.parts === undefined ? {} : { parts: args.parts }),
+          ...(args.view === undefined ? {} : { view: args.view }),
+          ...(args.outputPath === undefined ? {} : { outputPath: args.outputPath }),
+        },
+        exec.signal,
+      )
+    },
+  })
+}
+
 export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_fea_check',

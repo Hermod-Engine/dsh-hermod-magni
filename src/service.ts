@@ -32,6 +32,13 @@ export interface MeshRequest {
   maxTriangles?: number
 }
 
+export interface DrawingRequest {
+  stepPath?: string
+  parts?: { id: string; stepPath: string }[]
+  view?: 'iso' | 'front' | 'top' | 'side'
+  outputPath?: string
+}
+
 export class MagniService {
   readonly #runner: PythonRunner
   readonly #onResult: ((result: MagniResult) => void) | undefined
@@ -101,6 +108,21 @@ export class MagniService {
 
   async thermalCheck(input: unknown, signal: AbortSignal): Promise<MagniResult> {
     return await this.#run('magni_thermal_check', 'thermal.py', input, signal)
+  }
+
+  /** Project one STEP shape or assembly to a hidden-line SVG drawing. */
+  async exportDrawing(request: DrawingRequest, signal: AbortSignal): Promise<MagniResult> {
+    return await this.#run(
+      'magni_export_drawing',
+      'export_drawing.py',
+      {
+        ...(request.stepPath === undefined ? {} : { stepPath: request.stepPath }),
+        ...(request.parts === undefined ? {} : { parts: request.parts }),
+        ...(request.view === undefined ? {} : { view: request.view }),
+        ...(request.outputPath === undefined ? {} : { outputPath: request.outputPath }),
+      },
+      signal,
+    )
   }
 
   /** Tessellate one STEP shape for the canvas' real-geometry viewer. */
