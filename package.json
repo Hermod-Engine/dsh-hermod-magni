@@ -1,6 +1,7 @@
 {
   "name": "dsh-hermod-magni",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Hermod mechanical executor: deterministic AABB/keep-out interference checks through Python subprocesses.",
   "type": "module",
   "main": "./lib/index.js",
