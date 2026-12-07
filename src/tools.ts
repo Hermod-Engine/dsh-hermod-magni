@@ -351,6 +351,53 @@ export function createThermalCheckTool(deps: MagniToolDeps): ToolDefinition {
   })
 }
 
+export function createToleranceCheckTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_tolerance_check',
+    description:
+      'Compute a deterministic worst-case tolerance stack-up with an advisory RSS interval. Lengths are millimetres; the requirement is the acceptance interval. Closed-form arithmetic, no CAD kernel required.',
+    parameters: {
+      dimensions: {
+        type: 'array',
+        required: true,
+        description:
+          'Stack dimensions: {id, label?, nominal, tolPlus?, tolMinus?} in millimetres.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            label: { type: 'string' },
+            nominal: { type: 'number', required: true },
+            tolPlus: { type: 'number' },
+            tolMinus: { type: 'number' },
+          },
+        },
+      },
+      requirement: {
+        type: 'object',
+        required: true,
+        additionalProperties: false,
+        description: 'Acceptance interval in millimetres; at least one bound is required.',
+        properties: {
+          min: { type: 'number' },
+          max: { type: 'number' },
+        },
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.toleranceCheck(
+        { dimensions: args.dimensions, requirement: args.requirement },
+        exec.signal,
+      )
+    },
+  })
+}
+
 export function createInterferenceCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_interference_check',

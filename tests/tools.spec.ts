@@ -96,7 +96,43 @@ describe('magni tools', () => {
       'magni_geometry_check',
       'magni_interference_check',
       'magni_thermal_check',
+      'magni_tolerance_check',
     ])
+  })
+
+  it('stacks tolerances worst-case and reports RSS as advisory', async () => {
+    const { tools } = setup()
+    const pass = await run(tools, 'magni_tolerance_check', {
+      dimensions: [
+        { id: 'pcb', nominal: 1.6, tolPlus: 0.1, tolMinus: 0.1 },
+        { id: 'spacer', nominal: 3.0, tolPlus: 0.2, tolMinus: 0.2 },
+        { id: 'cover', nominal: 6.0, tolPlus: 0.1, tolMinus: 0.1 },
+      ],
+      requirement: { min: 10.0, max: 11.0 },
+    })
+    expect(pass.passed).toBe(true)
+    expect(pass.details).toMatchObject({
+      nominal: 10.6,
+      worstCase: { min: 10.2, max: 11.0 },
+      requirement: { min: 10.0, max: 11.0 },
+    })
+    expect(pass.details.rss).toMatchObject({ min: expect.any(Number), max: expect.any(Number) })
+
+    const fail = await run(tools, 'magni_tolerance_check', {
+      dimensions: [{ id: 'pcb', nominal: 1.6, tolPlus: 0.3, tolMinus: 0.3 }],
+      requirement: { min: 1.4, max: 1.8 },
+    })
+    expect(fail.passed).toBe(false)
+    expect(fail.errors.map((error) => error.code)).toEqual([
+      'TOLERANCE_STACK_EXCEEDS_REQUIREMENT',
+    ])
+
+    const invalid = await run(tools, 'magni_tolerance_check', {
+      dimensions: [],
+      requirement: { min: 1 },
+    })
+    expect(invalid.passed).toBe(false)
+    expect(invalid.errors.map((error) => error.code)).toEqual(['INVALID_TOLERANCE'])
   })
 
   it('rejects empty STEP geometry requests before touching the CAD kernel', async () => {

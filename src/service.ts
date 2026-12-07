@@ -39,6 +39,18 @@ export interface DrawingRequest {
   outputPath?: string
 }
 
+/** Worst-case + RSS stack-up request; lengths are millimetres. */
+export interface ToleranceRequest {
+  dimensions: {
+    id: string
+    label?: string
+    nominal: number
+    tolPlus?: number
+    tolMinus?: number
+  }[]
+  requirement: { min?: number; max?: number }
+}
+
 export class MagniService {
   readonly #runner: PythonRunner
   readonly #onResult: ((result: MagniResult) => void) | undefined
@@ -108,6 +120,14 @@ export class MagniService {
 
   async thermalCheck(input: unknown, signal: AbortSignal): Promise<MagniResult> {
     return await this.#run('magni_thermal_check', 'thermal.py', input, signal)
+  }
+
+  /** Closed-form tolerance stack-up; no CAD kernel required. */
+  async toleranceCheck(
+    request: ToleranceRequest,
+    signal: AbortSignal,
+  ): Promise<MagniResult> {
+    return await this.#run('magni_tolerance_check', 'tolerance_check.py', request, signal)
   }
 
   /** Project one STEP shape or assembly to a hidden-line SVG drawing. */

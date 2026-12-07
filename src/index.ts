@@ -20,6 +20,7 @@ import {
   createGeometryCheckTool,
   createInterferenceCheckTool,
   createThermalCheckTool,
+  createToleranceCheckTool,
 } from './tools.js'
 
 export const name = 'hermod-magni'
@@ -34,6 +35,7 @@ export type {
   GeometryCheckRequest,
   InterferenceCheckRequest,
   MeshRequest,
+  ToleranceRequest,
 } from './service.js'
 export type {
   PythonRunnerConfig,
@@ -64,6 +66,7 @@ export {
   createGeometryCheckTool,
   createInterferenceCheckTool,
   createThermalCheckTool,
+  createToleranceCheckTool,
 } from './tools.js'
 export type { MagniToolDeps } from './tools.js'
 export type { ExecutorResultEvent } from './events.js'
@@ -98,6 +101,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createExportDrawingTool(deps))
   ctx.tools.register(createFeaCheckTool(deps))
   ctx.tools.register(createThermalCheckTool(deps))
+  ctx.tools.register(createToleranceCheckTool(deps))
 
   ctx.logger(name).info(
     'registered 7 Magni tools (environment, AABB, STEP geometry, STEP mesh, drawing, FEA, thermal; python=%s, scripts=%s)',

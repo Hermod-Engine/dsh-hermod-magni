@@ -11,6 +11,7 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 | `magni_geometry_check` | 导入 STEP，BRep 体积级容纳/干涉检查与 AABB 间隙检查 | CadQuery / OCP |
 | `magni_export_mesh` | 把单个 STEP 或 `parts` 装配体细分为渲染网格（顶点/索引/逐部件偏移/包围盒），自动降精度以满足输出上限 | CadQuery / OCP |
 | `magni_fea_check` | 线性静力 Euler-Bernoulli 梁 FEM：挠度、弯曲应力、安全系数（软约束，medium） | 仅 Python 标准库 |
+| `magni_tolerance_check` | 确定性公差堆叠：最坏情况区间 + RSS 参考、需求区间与余量 | 仅 Python 标准库 |
 | `magni_thermal_check` | 一维稳态热阻网络：温升与温度上限（软约束，low） | 仅 Python 标准库 |
 
 `magni_geometry_check` 在 `details.interferenceRegions` 中返回每个重叠对的精确 BRep 交集包围盒（`{kind,a,b,volume,min,max}`），供画布定位干涉区域。
@@ -76,6 +77,13 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 真实 DSH 验证（CadQuery 2.8.0 / OCP 7.9.3.1）：Thor 导出的 KiCad 板 STEP（体积 612 mm³）与独立零件可正常通过；两个重叠零件报 `COMPONENT_OVERLAP`（300 mm³），越界零件报 `OUT_OF_ENCLOSURE`（488 mm³ 在外壳外）。
 
 ## FEA 与热软约束
+
+`magni_tolerance_check`（`worst-case`）：
+
+- 线性尺寸链最坏情况：`Σ(nominal±tol)`，同时给出 RSS 参考区间（`√Σtol²`，正负公差分别计算）；
+- 需求区间 `requirement{min?,max?}` 为验收条件，最坏情况越界即失败（`TOLERANCE_STACK_EXCEEDS_REQUIREMENT`）；RSS 只作参考，不放宽验收；
+- 输出 `worstCase`、`rss`、`margin` 与逐尺寸公差占比，`confidence="high"`（闭式计算）；
+- Heimdall 在 `mechanical` 阶段按契约 `mechanicalTolerance` 调用；提供该字段时失败即阻断并生成 `Critical` 热点。
 
 `magni_fea_check`（`linear-static-beam`）：
 
@@ -158,7 +166,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 或设置 `MAGNI_TEST_PYTHON` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。Linux（Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1）已完整回归 15/15。
+测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 或设置 `MAGNI_TEST_PYTHON` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、公差堆叠通过/超差/非法输入、事件发布。Linux（Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1）已完整回归 16/16。
 
 本地用仓库 venv 跑真实 CAD 测试：
 
