@@ -158,7 +158,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
+测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 或设置 `MAGNI_TEST_PYTHON` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。Linux（Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1）已完整回归 15/15。
 
 本地用仓库 venv 跑真实 CAD 测试：
 

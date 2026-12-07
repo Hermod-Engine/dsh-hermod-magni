@@ -16,14 +16,12 @@ const WINDOWS_VENV_PYTHON = fileURLToPath(
   new URL('../.venv/Scripts/python.exe', import.meta.url),
 )
 const VENV_PYTHON = [POSIX_VENV_PYTHON, WINDOWS_VENV_PYTHON].find((path) => existsSync(path))
-const itCad = VENV_PYTHON === undefined ? it.skip : it
+const CAD_PYTHON = process.env.MAGNI_TEST_PYTHON ?? VENV_PYTHON
+const itCad = CAD_PYTHON === undefined ? it.skip : it
 
 function makeConfig(overrides: Partial<Config> = {}): Config {
   return {
-    pythonPath:
-      process.env.MAGNI_TEST_PYTHON ??
-      VENV_PYTHON ??
-      (process.platform === 'win32' ? 'python' : 'python3'),
+    pythonPath: CAD_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'),
     scriptsDir: SCRIPTS_DIR,
     timeoutMs: 10_000,
     maxOutputBytes: 1_048_576,
@@ -166,7 +164,7 @@ describe('magni tools', () => {
   })
 
   itCad('runs real BRep checks on STEP parts when CadQuery is available', async () => {
-    const { tools } = setup({ pythonPath: VENV_PYTHON! })
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
     const part = (id: string, name: string): Record<string, unknown> => ({
       id,
       stepPath: join(FIXTURES_DIR, name),
@@ -201,7 +199,7 @@ describe('magni tools', () => {
   }, 30_000)
 
   itCad('tessellates a STEP part into a render mesh when CadQuery is available', async () => {
-    const { tools } = setup({ pythonPath: VENV_PYTHON! })
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
     const result = await run(tools, 'magni_export_mesh', {
       stepPath: join(FIXTURES_DIR, 'part-a.step'),
       tolerance: 0.2,
@@ -246,7 +244,7 @@ describe('magni tools', () => {
   }, 30_000)
 
   itCad('exports a hidden-line SVG drawing from a STEP part', async () => {
-    const { tools } = setup({ pythonPath: VENV_PYTHON! })
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
     const outDir = mkdtempSync(join(tmpdir(), 'magni-drawing-'))
     const outputPath = join(outDir, 'part-a-drawing.svg')
 
