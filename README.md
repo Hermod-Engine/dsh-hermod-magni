@@ -137,13 +137,13 @@ Node 侧 `parseMagniResult` 校验契约；不合规输出直接失败。
 
 ## 子进程管理
 
-与 Thor 相同的 `PythonRunner` 约束：`ctx.effect` 卸载清理、`exec.signal` 取消、超时强杀、输出上限、`python3 -I`、脚本名/路径校验。该 runner 目前与 Thor 各自维护，后续可抽取为共享包。
+与 Thor 相同的 `PythonRunner` 约束：`ctx.effect` 卸载清理、`exec.signal` 取消、超时强杀、输出上限、`python`（Windows）/`python3`（macOS/Linux）加 `-I`、脚本名/路径校验。该 runner 目前与 Thor 各自维护，后续可抽取为共享包。
 
 ## 配置
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
-| `pythonPath` | `python3` | Python 解释器；本机使用仓库内 `.venv/bin/python`（已 gitignore） |
+| `pythonPath` | Windows `python`；macOS/Linux `python3` | Python 解释器；`HERMOD_PYTHON` 可覆盖默认值。CadQuery 建议装在仓库 venv：POSIX `.venv/bin/python`、Windows `.venv\Scripts\python.exe`（已 gitignore） |
 | `scriptsDir` | 包内 `scripts/` | Python 脚本目录 |
 | `timeoutMs` | `30000` | 单次脚本硬超时 |
 | `maxOutputBytes` | `1048576` | stdout 捕获上限 |
@@ -158,7 +158,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
+测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、事件发布。
 
 本地用仓库 venv 跑真实 CAD 测试：
 
