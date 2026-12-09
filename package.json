@@ -13,9 +13,11 @@
     }
   },
   "files": [
+    "README.md",
+    "README.zh.md",
+    "README.fr.md",
     "lib",
-    "scripts/*.py",
-    "README.md"
+    "scripts/*.py"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5 <0.3.0",
@@ -45,5 +47,18 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Hermod-Engine/dsh-hermod-magni.git"
+  },
+  "keywords": [
+    "hermod",
+    "dsh",
+    "deepseek-harness",
+    "cadquery",
+    "cad",
+    "step",
+    "fea"
+  ],
+  "homepage": "https://github.com/Hermod-Engine/dsh-hermod-magni#readme",
+  "bugs": {
+    "url": "https://github.com/Hermod-Engine/dsh-hermod-magni/issues"
   }
 }
