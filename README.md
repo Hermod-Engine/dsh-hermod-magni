@@ -8,6 +8,12 @@
 
 Hermod mechanical executor. Node.js handles the DSH plugin lifecycle, parameter validation and child process I/O; all geometry computation happens in `scripts/*.py`.
 
+## Architecture
+
+[![Magni mechanical evidence pipeline](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.en.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.en.svg)
+
+*BRep geometry, meshing and drawings, plus tolerance/FEA/thermal physics with explicit confidence levels.*
+
 ## Current status (Milestone 16-B: mechanical drawing export)
 
 | Tool | Purpose | Dependencies |

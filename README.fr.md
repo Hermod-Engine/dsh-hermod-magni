@@ -8,6 +8,12 @@
 
 Exécuteur mécanique Hermod. Node.js gère le cycle de vie du plugin DSH, la validation des paramètres et les E/S des processus enfants ; tous les calculs géométriques sont effectués dans `scripts/*.py`.
 
+## Architecture
+
+[![Pipeline de preuves mécaniques Magni](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.fr.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.fr.svg)
+
+*Géométrie BRep, maillage et plans, plus tolérance/FEA/thermique avec niveaux de confiance explicites.*
+
 ## État actuel (Jalon 16-B : export de plan mécanique)
 
 | Outil | Rôle | Dépendances |

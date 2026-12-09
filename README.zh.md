@@ -8,6 +8,12 @@
 
 Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与子进程 I/O；几何计算全部在 `scripts/*.py`。
 
+## 架构
+
+[![Magni 机械证据流水线](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.zh.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-magni/main/docs/diagrams/mechanical-pipeline.zh.svg)
+
+*BRep 几何、网格与工程图，以及带显式置信度的公差/FEA/热分析。*
+
 ## 当前状态（Milestone 16-B：机械图纸导出）
 
 | 工具 | 作用 | 依赖 |
