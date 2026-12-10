@@ -14,13 +14,14 @@ Exécuteur mécanique Hermod. Node.js gère le cycle de vie du plugin DSH, la va
 
 *Géométrie BRep, maillage et plans, plus tolérance/FEA/thermique avec niveaux de confiance explicites.*
 
-## État actuel (Jalon 16-B : export de plan mécanique)
+## État actuel (Jalon 25-F : génération de boîtier)
 
 | Outil | Rôle | Dépendances |
 |---|---|---|
 | `magni_check_environment` | Détecter CadQuery / OCP / FreeCAD / `freecadcmd` | Aucune |
 | `magni_interference_check` | Confinement AABB, interférence avec obstacles, chevauchement de composants, vérification des dégagements | Bibliothèque standard Python uniquement |
 | `magni_geometry_check` | Importer un STEP, vérification de confinement/interférence volumique BRep et vérification de dégagement AABB | CadQuery / OCP |
+| `magni_generate_enclosure` | Construire un boîtier ouvert déterministe autour d'un STEP de carte dans l'enveloppe requise : parois, fond et quatre supports de carte | CadQuery / OCP |
 | `magni_export_mesh` | Mailler un STEP unique ou un assemblage `parts` en maillage de rendu (sommets/indices/décalages par pièce/boîtes englobantes), avec réduction automatique de précision pour respecter la limite de sortie | CadQuery / OCP |
 | `magni_fea_check` | FEM de poutre Euler-Bernoulli en statique linéaire : flèche, contrainte de flexion, coefficient de sécurité (contrainte souple, medium) | Bibliothèque standard Python uniquement |
 | `magni_tolerance_check` | Empilement de tolérances déterministe : intervalle pire cas + référence RSS, intervalle d'exigence et marges | Bibliothèque standard Python uniquement |
@@ -29,6 +30,19 @@ Exécuteur mécanique Hermod. Node.js gère le cycle de vie du plugin DSH, la va
 `magni_geometry_check` renvoie, dans `details.interferenceRegions`, la boîte englobante exacte de l'intersection BRep de chaque paire en chevauchement (`{kind,a,b,volume,min,max}`), pour que le canevas localise les régions d'interférence.
 
 CadQuery 2.8 est installé sur cette machine (venv Python 3.14), et `magni_check_environment` rapporte la version réelle ; s'il n'est pas installé, `magni_geometry_check` renvoie `CADQUERY_MISSING` structuré. `magni_interference_check` reste toujours disponible comme voie de repli conservatrice en l'absence de noyau CAD.
+
+## Génération de boîtier (M25-F)
+
+`magni_generate_enclosure` (`scripts/generate_enclosure.py`) importe le STEP réel de la carte, lit sa boîte englobante BRep et construit une coque rectangulaire ouverte autour :
+
+- largeur/profondeur externes = largeur/profondeur de carte + 2 × `clearanceMm` + 2 × `wallThicknessMm` ;
+- hauteur externe = `supportHeightMm` + `floorThicknessMm` + hauteur de carte + `clearanceMm` ;
+- la cavité traverse la face supérieure : le résultat est une base ouverte, pas une boîte fermée ;
+- quatre supports cylindriques (4 mm de diamètre, 3 mm de haut, retrait 4 mm par défaut) surélèvent la carte.
+
+Valeurs par défaut : `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`, toutes bornées. La coque doit tenir dans `envelope{min,max}` ; sinon l'outil renvoie `ENCLOSURE_ENVELOPE_TOO_SMALL` avec les dimensions requises et n'écrit aucun fichier. Autres codes : `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`.
+
+En cas de succès, `details` contient `enclosurePath` (absolu), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `volumeMm3` et `cadqueryVersion`. Heimdall écrit `interior` dans `contract.enclosure` : le contrôle de contenance existant `magni_geometry_check` consomme directement la cavité générée.
 
 ## Règles de vérification d'interférence (`aabb-keepout-v1`)
 
@@ -130,6 +144,7 @@ interface MagniService {
   thermalCheck(input, signal): Promise<MagniResult>
   exportMesh({ stepPath?, parts?, tolerance?, maxTriangles? }, signal): Promise<MagniResult>
   exportDrawing({ stepPath?, parts?, view?, outputPath? }, signal): Promise<MagniResult>
+  generateEnclosure({ envelope, boardStepPath, outputPath?, ... }, signal): Promise<MagniResult>
 }
 ```
 
@@ -178,7 +193,7 @@ pnpm test
 pnpm build
 ```
 
-Couverture des tests : enregistrement des outils, détection de l'environnement (détection automatique des venv POSIX/Windows), AABB à l'intérieur réussi/hors limites/interférence avec obstacle/chevauchement de composants/dégagement insuffisant/géométrie invalide, rejet d'une requête STEP vide, géométrie CadQuery réelle et maillage STEP mono/multi-pièces (si `.venv` existe ou si `MAGNI_TEST_PYTHON` est défini), FEA réussi/dépassement (flèche et contrainte), résistance thermique réussie/surchauffe, empilement de tolérances réussi/hors tolérance/entrée invalide, publication d'événements. Linux (Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1) a été entièrement régressé 16/16.
+Couverture des tests : enregistrement des outils, détection de l'environnement (détection automatique des venv POSIX/Windows), AABB à l'intérieur réussi/hors limites/interférence avec obstacle/chevauchement de composants/dégagement insuffisant/géométrie invalide, rejet d'une requête STEP vide, géométrie CadQuery réelle et maillage STEP mono/multi-pièces (si `.venv` existe ou si `MAGNI_TEST_PYTHON` est défini), FEA réussi/dépassement (flèche et contrainte), résistance thermique réussie/surchauffe, empilement de tolérances réussi/hors tolérance/entrée invalide, génération de boîtier + contenance STEP + enveloppe trop petite, publication d'événements. La suite passe 18/18 sur macOS avec CadQuery 2.8 ; les 16 tests précédents passaient sur Linux (Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1).
 
 Lancer localement les tests CAD réels avec le venv du dépôt :
 

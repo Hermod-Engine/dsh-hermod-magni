@@ -93,6 +93,7 @@ describe('magni tools', () => {
       'magni_export_drawing',
       'magni_export_mesh',
       'magni_fea_check',
+      'magni_generate_enclosure',
       'magni_geometry_check',
       'magni_interference_check',
       'magni_thermal_check',
@@ -320,6 +321,68 @@ describe('magni tools', () => {
     expect((assembly.details as { partCount: number }).partCount).toBe(2)
     expect(existsSync(join(outDir, 'assembly-drawing.svg'))).toBe(true)
   }, 30_000)
+
+  itCad('generates an open-top enclosure shell around a STEP board', async () => {
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
+    const outDir = mkdtempSync(join(tmpdir(), 'magni-enclosure-'))
+    const outputPath = join(outDir, 'enclosure.step')
+
+    const result = await run(tools, 'magni_generate_enclosure', {
+      envelope: { min: [-50, -50, -20], max: [50, 50, 20] },
+      boardStepPath: join(FIXTURES_DIR, 'part-a.step'),
+      outputPath,
+    })
+
+    expect(result.passed).toBe(true)
+    expect(result.tool).toBe('magni_generate_enclosure')
+    const details = result.details as {
+      enclosurePath: string
+      bytes: number
+      outer: { min: number[]; max: number[] }
+      interior: { min: number[]; max: number[] }
+      supportCount: number
+      fitsEnvelope: boolean
+      wallThicknessMm: number
+    }
+    expect(details.enclosurePath).toBe(outputPath)
+    expect(details.bytes).toBeGreaterThan(0)
+    expect(details.fitsEnvelope).toBe(true)
+    expect(details.wallThicknessMm).toBe(2)
+    expect(details.supportCount).toBe(4)
+    expect(details.outer.min).toHaveLength(3)
+    expect(details.interior.min).toHaveLength(3)
+    expect(existsSync(outputPath)).toBe(true)
+
+    const containment = await run(tools, 'magni_geometry_check', {
+      parts: [{ id: 'board', stepPath: join(FIXTURES_DIR, 'part-a.step') }],
+      enclosure: { interior: details.interior },
+    })
+    expect(containment.passed).toBe(true)
+
+    const tooSmallPath = join(outDir, 'too-small.step')
+    const tooSmall = await run(tools, 'magni_generate_enclosure', {
+      envelope: { min: [-5, -5, -5], max: [5, 5, 5] },
+      boardStepPath: join(FIXTURES_DIR, 'part-a.step'),
+      outputPath: tooSmallPath,
+    })
+    expect(tooSmall.passed).toBe(false)
+    expect(tooSmall.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_ENVELOPE_TOO_SMALL',
+    )
+    expect(existsSync(tooSmallPath)).toBe(false)
+  }, 30_000)
+
+  it('returns ENCLOSURE_SOURCE_MISSING for a missing board STEP', async () => {
+    const { tools } = setup()
+    const result = await run(tools, 'magni_generate_enclosure', {
+      envelope: { min: [-50, -50, -20], max: [50, 50, 20] },
+      boardStepPath: '/tmp/hermod-missing-board.step',
+      outputPath: '/tmp/hermod-missing-enclosure.step',
+    })
+
+    expect(result.passed).toBe(false)
+    expect(result.errors.map((error) => error.code)).toContain('ENCLOSURE_SOURCE_MISSING')
+  })
 
   it('returns DRAWING_SOURCE_MISSING for a missing STEP source', async () => {
     const { tools } = setup()

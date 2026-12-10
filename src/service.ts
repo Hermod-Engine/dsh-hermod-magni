@@ -39,6 +39,20 @@ export interface DrawingRequest {
   outputPath?: string
 }
 
+/** Generate an open-top enclosure shell around a real board STEP. */
+export interface EnclosureRequest {
+  /** `[x, y, z]` corners; the Python script validates exactly three numbers. */
+  envelope: { min: number[]; max: number[] }
+  boardStepPath: string
+  outputPath?: string
+  wallThicknessMm?: number
+  clearanceMm?: number
+  floorThicknessMm?: number
+  supportDiameterMm?: number
+  supportHeightMm?: number
+  supportInsetMm?: number
+}
+
 /** Worst-case + RSS stack-up request; lengths are millimetres. */
 export interface ToleranceRequest {
   dimensions: {
@@ -140,6 +154,39 @@ export class MagniService {
         ...(request.parts === undefined ? {} : { parts: request.parts }),
         ...(request.view === undefined ? {} : { view: request.view }),
         ...(request.outputPath === undefined ? {} : { outputPath: request.outputPath }),
+      },
+      signal,
+    )
+  }
+
+  /** Build an open-top enclosure shell around a board STEP. */
+  async generateEnclosure(
+    request: EnclosureRequest,
+    signal: AbortSignal,
+  ): Promise<MagniResult> {
+    return await this.#run(
+      'magni_generate_enclosure',
+      'generate_enclosure.py',
+      {
+        envelope: request.envelope,
+        boardStepPath: request.boardStepPath,
+        ...(request.outputPath === undefined ? {} : { outputPath: request.outputPath }),
+        ...(request.wallThicknessMm === undefined
+          ? {}
+          : { wallThicknessMm: request.wallThicknessMm }),
+        ...(request.clearanceMm === undefined ? {} : { clearanceMm: request.clearanceMm }),
+        ...(request.floorThicknessMm === undefined
+          ? {}
+          : { floorThicknessMm: request.floorThicknessMm }),
+        ...(request.supportDiameterMm === undefined
+          ? {}
+          : { supportDiameterMm: request.supportDiameterMm }),
+        ...(request.supportHeightMm === undefined
+          ? {}
+          : { supportHeightMm: request.supportHeightMm }),
+        ...(request.supportInsetMm === undefined
+          ? {}
+          : { supportInsetMm: request.supportInsetMm }),
       },
       signal,
     )

@@ -14,13 +14,14 @@ Hermod mechanical executor. Node.js handles the DSH plugin lifecycle, parameter 
 
 *BRep geometry, meshing and drawings, plus tolerance/FEA/thermal physics with explicit confidence levels.*
 
-## Current status (Milestone 16-B: mechanical drawing export)
+## Current status (M25-F: enclosure generation)
 
 | Tool | Purpose | Dependencies |
 |---|---|---|
 | `magni_check_environment` | Detect CadQuery / OCP / FreeCAD / `freecadcmd` | None |
 | `magni_interference_check` | AABB containment, obstacle interference, component overlap, clearance check | Python standard library only |
 | `magni_geometry_check` | Import STEP, BRep volumetric containment/interference check and AABB clearance check | CadQuery / OCP |
+| `magni_generate_enclosure` | Build a deterministic open-top enclosure shell around a board STEP inside the requirement envelope, with walls, floor and four board supports | CadQuery / OCP |
 | `magni_export_mesh` | Tessellate a single STEP or `parts` assembly into a render mesh (vertices/indices/per-part offsets/bounding boxes), automatically reducing precision to meet the output limit | CadQuery / OCP |
 | `magni_fea_check` | Linear static Euler-Bernoulli beam FEM: deflection, bending stress, safety factor (soft constraint, medium) | Python standard library only |
 | `magni_tolerance_check` | Deterministic tolerance stack-up: worst-case interval + RSS reference, requirement interval and margins | Python standard library only |
@@ -29,6 +30,24 @@ Hermod mechanical executor. Node.js handles the DSH plugin lifecycle, parameter 
 `magni_geometry_check` returns, in `details.interferenceRegions`, the exact BRep intersection bounding box of each overlapping pair (`{kind,a,b,volume,min,max}`), for the canvas to locate interference regions.
 
 CadQuery 2.8 is installed on this machine (Python 3.14 venv), and `magni_check_environment` reports the real version; when not installed, `magni_geometry_check` returns structured `CADQUERY_MISSING`. `magni_interference_check` is always available as a conservative fallback when no CAD kernel is present.
+
+## Enclosure generation (M25-F)
+
+`magni_generate_enclosure` (`scripts/generate_enclosure.py`) imports the real board STEP, reads its BRep bounding box, and builds a rectangular open-top shell around it:
+
+- outer width/depth = board width/depth + 2 × `clearanceMm` + 2 × `wallThicknessMm`;
+- outer height = `supportHeightMm` + `floorThicknessMm` + board height + `clearanceMm`;
+- the cavity is cut through the top face, so the result is an open-top base, not a closed box;
+- four cylindrical supports (default 4 mm diameter, 3 mm high, inset 4 mm) raise the board above the floor.
+
+Defaults: `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`. All values are range-checked. The shell must fit inside the `envelope{min,max}` corners; otherwise the tool returns `ENCLOSURE_ENVELOPE_TOO_SMALL` with the required width/depth/height and writes no file. Other codes: `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`.
+
+On success `details` carries `enclosurePath` (absolute), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `volumeMm3` and `cadqueryVersion`. Heimdall writes `interior` into `contract.enclosure`, so the existing `magni_geometry_check` containment check consumes the generated cavity directly.
+
+```sh
+echo '{"envelope":{"min":[-60,-40,-15],"max":[60,40,15]},"boardStepPath":"board.step","outputPath":"enclosure.step"}' \
+  | python -I scripts/generate_enclosure.py
+```
 
 ## Interference check rules (`aabb-keepout-v1`)
 
@@ -130,6 +149,7 @@ interface MagniService {
   thermalCheck(input, signal): Promise<MagniResult>
   exportMesh({ stepPath?, parts?, tolerance?, maxTriangles? }, signal): Promise<MagniResult>
   exportDrawing({ stepPath?, parts?, view?, outputPath? }, signal): Promise<MagniResult>
+  generateEnclosure({ envelope, boardStepPath, outputPath?, ... }, signal): Promise<MagniResult>
 }
 ```
 
@@ -178,7 +198,7 @@ pnpm test
 pnpm build
 ```
 
-Test coverage: tool registration, environment detection (automatic POSIX/Windows venv detection), AABB inside pass/out-of-bounds/obstacle interference/component overlap/insufficient clearance/invalid geometry, empty STEP request rejection, real CadQuery geometry and single/multi-part STEP mesh tessellation (when `.venv` exists or `MAGNI_TEST_PYTHON` is set), FEA pass/limit exceeded (deflection and stress), thermal resistance pass/over-temperature, tolerance stack-up pass/out-of-tolerance/invalid input, event publication. Linux (Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1) has fully regressed 16/16.
+Test coverage: tool registration, environment detection (automatic POSIX/Windows venv detection), AABB inside pass/out-of-bounds/obstacle interference/component overlap/insufficient clearance/invalid geometry, empty STEP request rejection, real CadQuery geometry and single/multi-part STEP mesh tessellation (when `.venv` exists or `MAGNI_TEST_PYTHON` is set), FEA pass/limit exceeded (deflection and stress), thermal resistance pass/over-temperature, tolerance stack-up pass/out-of-tolerance/invalid input, enclosure shell generation + STEP containment + too-small envelope, event publication. The suite is 18/18 on macOS with CadQuery 2.8, and the previous 16 tests passed on Linux (Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1).
 
 Run real CAD tests locally with the repository venv:
 

@@ -14,13 +14,14 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 
 *BRep 几何、网格与工程图，以及带显式置信度的公差/FEA/热分析。*
 
-## 当前状态（Milestone 16-B：机械图纸导出）
+## 当前状态（M25-F：外壳生成）
 
 | 工具 | 作用 | 依赖 |
 |---|---|---|
 | `magni_check_environment` | 探测 CadQuery / OCP / FreeCAD / `freecadcmd` | 无 |
 | `magni_interference_check` | AABB 容纳、障碍物干涉、组件重叠、间隙校核 | 仅 Python 标准库 |
 | `magni_geometry_check` | 导入 STEP，BRep 体积级容纳/干涉检查与 AABB 间隙检查 | CadQuery / OCP |
+| `magni_generate_enclosure` | 在需求包络内为板 STEP 生成确定性开放顶外壳：壁、底板与四个板支撑 | CadQuery / OCP |
 | `magni_export_mesh` | 把单个 STEP 或 `parts` 装配体细分为渲染网格（顶点/索引/逐部件偏移/包围盒），自动降精度以满足输出上限 | CadQuery / OCP |
 | `magni_fea_check` | 线性静力 Euler-Bernoulli 梁 FEM：挠度、弯曲应力、安全系数（软约束，medium） | 仅 Python 标准库 |
 | `magni_tolerance_check` | 确定性公差堆叠：最坏情况区间 + RSS 参考、需求区间与余量 | 仅 Python 标准库 |
@@ -29,6 +30,19 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 `magni_geometry_check` 在 `details.interferenceRegions` 中返回每个重叠对的精确 BRep 交集包围盒（`{kind,a,b,volume,min,max}`），供画布定位干涉区域。
 
 本机已安装 CadQuery 2.8（Python 3.14 venv），`magni_check_environment` 会报告真实版本；未安装时 `magni_geometry_check` 返回结构化 `CADQUERY_MISSING`。`magni_interference_check` 始终可用，作为无 CAD 内核时的保守退化路径。
+
+## 外壳生成（M25-F）
+
+`magni_generate_enclosure`（`scripts/generate_enclosure.py`）导入真实板 STEP，读取 BRep 包围盒，并在其周围构建矩形开放顶外壳：
+
+- 外壳宽/深 = 板宽/深 + 2 × `clearanceMm` + 2 × `wallThicknessMm`；
+- 外壳高 = `supportHeightMm` + `floorThicknessMm` + 板高 + `clearanceMm`；
+- 腔体穿透顶面切出，因此结果是开放顶底座而非封闭盒；
+- 四个圆柱支撑（默认直径 4 mm、高 3 mm、内缩 4 mm）把板抬离底板。
+
+默认值：`wallThicknessMm=2`、`clearanceMm=4`、`floorThicknessMm=2`、`supportDiameterMm=4`、`supportHeightMm=3`、`supportInsetMm=4`，全部做范围校验。外壳必须落在 `envelope{min,max}` 内，否则返回 `ENCLOSURE_ENVELOPE_TOO_SMALL` 并附所需宽/深/高，且不写文件。其他错误码：`ENCLOSURE_SOURCE_MISSING`、`ENCLOSURE_EXPORT_FAILED`、`INVALID_ENCLOSURE_INPUT`、`CADQUERY_MISSING`。
+
+成功时 `details` 返回 `enclosurePath`（绝对路径）、`bytes`、`outer`、`interior`、`interiorSizeMm`、`outerSizeMm`、`boardBounds`、`fitsEnvelope`、`wallThicknessMm`、`clearanceMm`、`floorThicknessMm`、`supports[]`、`supportCount`、`volumeMm3` 与 `cadqueryVersion`。Heimdall 把 `interior` 写入 `contract.enclosure`，现有 `magni_geometry_check` 容纳检查直接消费生成的腔体。
 
 ## 干涉检查规则（`aabb-keepout-v1`）
 
@@ -130,6 +144,7 @@ interface MagniService {
   thermalCheck(input, signal): Promise<MagniResult>
   exportMesh({ stepPath?, parts?, tolerance?, maxTriangles? }, signal): Promise<MagniResult>
   exportDrawing({ stepPath?, parts?, view?, outputPath? }, signal): Promise<MagniResult>
+  generateEnclosure({ envelope, boardStepPath, outputPath?, ... }, signal): Promise<MagniResult>
 }
 ```
 
@@ -178,7 +193,7 @@ pnpm test
 pnpm build
 ```
 
-测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 或设置 `MAGNI_TEST_PYTHON` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、公差堆叠通过/超差/非法输入、事件发布。Linux（Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1）已完整回归 16/16。
+测试覆盖：工具注册、环境探测（POSIX/Windows venv 自动探测）、AABB 内部通过/出界/障碍物干涉/组件重叠/间隙不足/非法几何、STEP 空请求拒绝、真实 CadQuery 几何与单/多部件 STEP 网格细分（存在 `.venv` 或设置 `MAGNI_TEST_PYTHON` 时）、FEA 通过/超限（挠度与应力）、热阻通过/超温、公差堆叠通过/超差/非法输入、外壳生成 + STEP 容纳 + 过小包络、事件发布。macOS + CadQuery 2.8 下 18/18 通过；此前 16 个用例已在 Linux（Ubuntu 24.04 + CadQuery 2.8 / OCP 7.9.3.1）回归。
 
 本地用仓库 venv 跑真实 CAD 测试：
 

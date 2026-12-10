@@ -247,6 +247,99 @@ export function createExportDrawingTool(deps: MagniToolDeps): ToolDefinition {
   })
 }
 
+export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'magni_generate_enclosure',
+    description:
+      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes and support positions; ENCLOSURE_ENVELOPE_TOO_SMALL / CADQUERY_MISSING are structured results.',
+    parameters: {
+      envelope: {
+        type: 'object',
+        required: true,
+        description: 'Requirement envelope in millimetres: {min:[x,y,z], max:[x,y,z]}.',
+        additionalProperties: false,
+        properties: {
+          min: {
+            type: 'array',
+            required: true,
+            description: 'Minimum corner [x, y, z] in millimetres.',
+            items: { type: 'number' },
+          },
+          max: {
+            type: 'array',
+            required: true,
+            description: 'Maximum corner [x, y, z] in millimetres.',
+            items: { type: 'number' },
+          },
+        },
+      },
+      boardStepPath: {
+        type: 'string',
+        description: 'Absolute path to the board STEP exported by Thor.',
+        required: true,
+      },
+      outputPath: {
+        type: 'string',
+        description: 'Absolute STEP output path; defaults to <board>-enclosure.step.',
+      },
+      wallThicknessMm: {
+        type: 'number',
+        description: 'Wall thickness in millimetres; default 2.0.',
+      },
+      clearanceMm: {
+        type: 'number',
+        description: 'Board-to-wall and board-to-top clearance in millimetres; default 4.0.',
+      },
+      floorThicknessMm: {
+        type: 'number',
+        description: 'Floor thickness in millimetres; default 2.0.',
+      },
+      supportDiameterMm: {
+        type: 'number',
+        description: 'Support post diameter in millimetres; default 4.0.',
+      },
+      supportHeightMm: {
+        type: 'number',
+        description: 'Board height above the floor in millimetres; default 3.0.',
+      },
+      supportInsetMm: {
+        type: 'number',
+        description: 'Support inset from the board corners in millimetres; default 4.0.',
+      },
+    },
+    output: {
+      schema: MAGNI_RESULT_SCHEMA,
+      render: renderMagniResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.generateEnclosure(
+        {
+          envelope: args.envelope,
+          boardStepPath: args.boardStepPath,
+          ...(args.outputPath === undefined ? {} : { outputPath: args.outputPath }),
+          ...(args.wallThicknessMm === undefined
+            ? {}
+            : { wallThicknessMm: args.wallThicknessMm }),
+          ...(args.clearanceMm === undefined ? {} : { clearanceMm: args.clearanceMm }),
+          ...(args.floorThicknessMm === undefined
+            ? {}
+            : { floorThicknessMm: args.floorThicknessMm }),
+          ...(args.supportDiameterMm === undefined
+            ? {}
+            : { supportDiameterMm: args.supportDiameterMm }),
+          ...(args.supportHeightMm === undefined
+            ? {}
+            : { supportHeightMm: args.supportHeightMm }),
+          ...(args.supportInsetMm === undefined
+            ? {}
+            : { supportInsetMm: args.supportInsetMm }),
+        },
+        exec.signal,
+      )
+    },
+  })
+}
+
 export function createFeaCheckTool(deps: MagniToolDeps): ToolDefinition {
   return defineTool({
     name: 'magni_fea_check',

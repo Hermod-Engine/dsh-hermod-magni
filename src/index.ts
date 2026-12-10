@@ -17,6 +17,7 @@ import {
   createExportDrawingTool,
   createExportMeshTool,
   createFeaCheckTool,
+  createGenerateEnclosureTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
   createThermalCheckTool,
@@ -32,6 +33,7 @@ export { PythonRunner } from './python-runner.js'
 export { MAGNI_SERVICE, MagniService } from './service.js'
 export type {
   DrawingRequest,
+  EnclosureRequest,
   GeometryCheckRequest,
   InterferenceCheckRequest,
   MeshRequest,
@@ -63,6 +65,7 @@ export {
   createExportDrawingTool,
   createExportMeshTool,
   createFeaCheckTool,
+  createGenerateEnclosureTool,
   createGeometryCheckTool,
   createInterferenceCheckTool,
   createThermalCheckTool,
@@ -99,12 +102,13 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createGeometryCheckTool(deps))
   ctx.tools.register(createExportMeshTool(deps))
   ctx.tools.register(createExportDrawingTool(deps))
+  ctx.tools.register(createGenerateEnclosureTool(deps))
   ctx.tools.register(createFeaCheckTool(deps))
   ctx.tools.register(createThermalCheckTool(deps))
   ctx.tools.register(createToleranceCheckTool(deps))
 
   ctx.logger(name).info(
-    'registered 7 Magni tools (environment, AABB, STEP geometry, STEP mesh, drawing, FEA, thermal; python=%s, scripts=%s)',
+    'registered 8 Magni tools (environment, AABB, STEP geometry, STEP mesh, drawing, enclosure, FEA, thermal; python=%s, scripts=%s)',
     config.pythonPath,
     config.scriptsDir,
   )
