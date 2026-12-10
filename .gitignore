@@ -1,8 +1,17 @@
+# Dependencies and build output
 node_modules/
 lib/
-.venv/
 coverage/
-__pycache__/
 *.tsbuildinfo
+
+# Local toolchains and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Editor and OS metadata
 .DS_Store
+.idea/
+
+# Packed artifacts
 *.tgz
