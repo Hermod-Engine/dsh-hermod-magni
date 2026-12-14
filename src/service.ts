@@ -39,6 +39,22 @@ export interface DrawingRequest {
   outputPath?: string
 }
 
+/** Connector descriptor used to cut side-wall openings in the enclosure. */
+export interface EnclosureConnectorRequest {
+  /** Stable connector identifier (for example the board reference `J1`). */
+  id: string
+  /** Optional connector kind echoed in the opening report. */
+  kind?: string
+  /** Board edge the opening faces: left=-X, right=+X, front=-Y, back=+Y. */
+  edge: 'left' | 'right' | 'front' | 'back'
+  /** Center coordinate along that edge in board/STEP millimetres. */
+  positionMm: number
+  /** Connector width along the edge in millimetres. */
+  widthMm: number
+  /** Connector height above the board top in millimetres. */
+  heightMm: number
+}
+
 /** Generate an open-top enclosure shell around a real board STEP. */
 export interface EnclosureRequest {
   /** `[x, y, z]` corners; the Python script validates exactly three numbers. */
@@ -51,6 +67,10 @@ export interface EnclosureRequest {
   supportDiameterMm?: number
   supportHeightMm?: number
   supportInsetMm?: number
+  /** Optional connectors that need side-wall openings. */
+  connectors?: EnclosureConnectorRequest[]
+  /** Extra clearance around each connector opening in millimetres; default 1.0. */
+  openingMarginMm?: number
 }
 
 /** Worst-case + RSS stack-up request; lengths are millimetres. */
@@ -187,6 +207,10 @@ export class MagniService {
         ...(request.supportInsetMm === undefined
           ? {}
           : { supportInsetMm: request.supportInsetMm }),
+        ...(request.connectors === undefined ? {} : { connectors: request.connectors }),
+        ...(request.openingMarginMm === undefined
+          ? {}
+          : { openingMarginMm: request.openingMarginMm }),
       },
       signal,
     )

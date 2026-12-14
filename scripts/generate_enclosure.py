@@ -16,6 +16,7 @@ Missing CadQuery or a missing board STEP is structured evidence, never a crash.
 """
 
 import json
+import math
 import os
 import sys
 
@@ -32,6 +33,7 @@ DEFAULTS = {
     "supportDiameterMm": 4.0,
     "supportHeightMm": 3.0,
     "supportInsetMm": 4.0,
+    "openingMarginMm": 1.0,
 }
 LIMITS = {
     "wallThicknessMm": (0.5, 10.0),
@@ -40,7 +42,9 @@ LIMITS = {
     "supportDiameterMm": (1.0, 20.0),
     "supportHeightMm": (0.0, 30.0),
     "supportInsetMm": (0.0, 50.0),
+    "openingMarginMm": (0.0, 20.0),
 }
+EDGES = ("left", "right", "front", "back")
 OPTION_COUNT_LIMIT = 4
 
 
@@ -95,6 +99,174 @@ def box_dict(low, high, digits=3):
     }
 
 
+class OpeningError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def read_connectors(request):
+    """Read optional connector descriptors for enclosure side-wall openings.
+
+    Each connector names the board edge it sits on, the coordinate along that
+    edge (board/STEP frame, mm), its width along the edge and its height above
+    the board top. Missing connectors keep the plain shell behaviour.
+    """
+    raw = request.get("connectors")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("connectors must be an array.")
+    connectors = []
+    seen = set()
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"connectors[{index}] must be an object.")
+        ident = item.get("id")
+        if not isinstance(ident, str) or not ident.strip():
+            raise ValueError(f"connectors[{index}].id must be a non-empty string.")
+        ident = ident.strip()
+        if ident in seen:
+            raise ValueError(f"duplicate connector id {ident!r}.")
+        seen.add(ident)
+        edge = item.get("edge")
+        if edge not in EDGES:
+            raise ValueError(
+                f"connectors[{index}].edge must be one of left, right, front, back."
+            )
+        values = {}
+        for field in ("positionMm", "widthMm", "heightMm"):
+            value = item.get(field)
+            if not is_number(value) or not math.isfinite(float(value)):
+                raise ValueError(f"connectors[{index}].{field} must be a finite number.")
+            values[field] = float(value)
+        if values["widthMm"] <= 0.0 or values["heightMm"] <= 0.0:
+            raise ValueError(
+                f"connectors[{index}].widthMm and heightMm must be positive."
+            )
+        connector = {
+            "id": ident,
+            "edge": edge,
+            "positionMm": values["positionMm"],
+            "widthMm": values["widthMm"],
+            "heightMm": values["heightMm"],
+        }
+        kind = item.get("kind")
+        if isinstance(kind, str) and kind.strip():
+            connector["kind"] = kind.strip()
+        connectors.append(connector)
+    return connectors
+
+
+def boxes_intersect(first, second):
+    return all(
+        first[0][axis] < second[1][axis] - 1e-6
+        and second[0][axis] < first[1][axis] - 1e-6
+        for axis in range(3)
+    )
+
+
+def plan_openings(
+    connectors,
+    board_low,
+    board_high,
+    outer_low,
+    outer_high,
+    inner_low,
+    inner_high,
+    margin,
+):
+    """Validate connectors and compute wall aperture boxes and cutters."""
+    openings = []
+    cutters = []
+    report_boxes = []
+    for connector in connectors:
+        edge = connector["edge"]
+        half_width = connector["widthMm"] / 2.0
+        position = connector["positionMm"]
+        opening_width = connector["widthMm"] + 2.0 * margin
+        available_height = outer_high[2] - board_high[2]
+        opening_height = min(connector["heightMm"] + margin, available_height)
+        if opening_height <= 0.0:
+            raise OpeningError(
+                "ENCLOSURE_OPENING_OUT_OF_BOUNDS",
+                f"connector {connector['id']} has no wall height for an opening.",
+            )
+        if edge in ("left", "right"):
+            axis_low, axis_high = board_low[1], board_high[1]
+            wall_low, wall_high = outer_low[1], outer_high[1]
+        else:
+            axis_low, axis_high = board_low[0], board_high[0]
+            wall_low, wall_high = outer_low[0], outer_high[0]
+        if (
+            position - half_width < axis_low - 1e-6
+            or position + half_width > axis_high + 1e-6
+        ):
+            raise OpeningError(
+                "ENCLOSURE_CONNECTOR_OUTSIDE_BOARD",
+                f"connector {connector['id']} extends outside the board outline "
+                "along its edge.",
+            )
+        edge_min = position - opening_width / 2.0
+        edge_max = position + opening_width / 2.0
+        if edge_min < wall_low - 1e-6 or edge_max > wall_high + 1e-6:
+            raise OpeningError(
+                "ENCLOSURE_OPENING_OUT_OF_BOUNDS",
+                f"opening for connector {connector['id']} exceeds the {edge} wall bounds.",
+            )
+        z_low = board_high[2]
+        z_high = min(z_low + opening_height, outer_high[2])
+        if edge == "left":
+            report_low = [outer_low[0], edge_min, z_low]
+            report_high = [inner_low[0], edge_max, z_high]
+            cut_low = [outer_low[0] - 1.0, edge_min, z_low]
+            cut_high = [inner_low[0] + 1.0, edge_max, z_high]
+        elif edge == "right":
+            report_low = [inner_high[0], edge_min, z_low]
+            report_high = [outer_high[0], edge_max, z_high]
+            cut_low = [inner_high[0] - 1.0, edge_min, z_low]
+            cut_high = [outer_high[0] + 1.0, edge_max, z_high]
+        elif edge == "front":
+            report_low = [edge_min, outer_low[1], z_low]
+            report_high = [edge_max, inner_low[1], z_high]
+            cut_low = [edge_min, outer_low[1] - 1.0, z_low]
+            cut_high = [edge_max, inner_low[1] + 1.0, z_high]
+        else:  # back
+            report_low = [edge_min, inner_high[1], z_low]
+            report_high = [edge_max, outer_high[1], z_high]
+            cut_low = [edge_min, inner_high[1] - 1.0, z_low]
+            cut_high = [edge_max, outer_high[1] + 1.0, z_high]
+        # Openings reaching the top of the open-top shell cut through the top
+        # face; extend the cutter 1 mm above it so the boolean cut is clean.
+        if z_high >= outer_high[2] - 1e-6:
+            cut_high[2] = outer_high[2] + 1.0
+        report_box = (report_low, report_high)
+        for existing, existing_box in zip(openings, report_boxes):
+            if boxes_intersect(existing_box, report_box):
+                raise OpeningError(
+                    "ENCLOSURE_OPENING_OVERLAP",
+                    f"openings for connectors {existing['id']} and {connector['id']} "
+                    "overlap.",
+                )
+        entry = {
+            "id": connector["id"],
+            "edge": edge,
+            "positionMm": round(position, 3),
+            "widthMm": round(opening_width, 3),
+            "heightMm": round(z_high - z_low, 3),
+            "zMinMm": round(z_low, 3),
+            "zMaxMm": round(z_high, 3),
+            "min": [round(value, 3) for value in report_low],
+            "max": [round(value, 3) for value in report_high],
+        }
+        if "kind" in connector:
+            entry["kind"] = connector["kind"]
+        openings.append(entry)
+        report_boxes.append(report_box)
+        cutters.append((cut_low, cut_high))
+    return openings, cutters
+
+
 def read_options(request):
     options = {}
     for key, default in DEFAULTS.items():
@@ -146,10 +318,12 @@ def main() -> int:
 
     try:
         options = read_options(request)
+        connectors = read_connectors(request)
     except ValueError as exc:
         fail("INVALID_ENCLOSURE_INPUT", str(exc), details)
         return 2
     details.update(options)
+    details["connectors"] = connectors
     details["boardStepPath"] = board_step_path
     details["outputPath"] = output_path
 
@@ -234,6 +408,25 @@ def main() -> int:
     ]
 
     try:
+        openings, cutters = plan_openings(
+            connectors,
+            board_low,
+            board_high,
+            outer_low,
+            outer_high,
+            inner_low,
+            inner_high,
+            options["openingMarginMm"],
+        )
+    except OpeningError as exc:
+        details["openings"] = []
+        details["openingCount"] = 0
+        fail(exc.code, str(exc), details)
+        return 0
+    details["openings"] = openings
+    details["openingCount"] = len(openings)
+
+    try:
         outer = (
             cq.Workplane("XY")
             .box(width, depth, height)
@@ -294,6 +487,21 @@ def main() -> int:
         details["supports"] = supports
         details["supportCount"] = len(supports)
 
+        for cutter_low, cutter_high in cutters:
+            cutter_size = [cutter_high[axis] - cutter_low[axis] for axis in range(3)]
+            cutter = (
+                cq.Workplane("XY")
+                .box(cutter_size[0], cutter_size[1], cutter_size[2])
+                .translate(
+                    (
+                        (cutter_low[0] + cutter_high[0]) / 2.0,
+                        (cutter_low[1] + cutter_high[1]) / 2.0,
+                        (cutter_low[2] + cutter_high[2]) / 2.0,
+                    )
+                )
+            )
+            shell = shell.cut(cutter)
+
         output_dir = os.path.dirname(output_path)
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)
@@ -337,6 +545,17 @@ def main() -> int:
             "detail": f"{os.path.basename(output_path)} ({size} bytes)",
         },
     ]
+    if openings:
+        evidence.append(
+            {
+                "kind": "openings",
+                "detail": ", ".join(
+                    f"{entry['id']} ({entry['edge']} {entry['widthMm']:.2f} x "
+                    f"{entry['heightMm']:.2f} mm)"
+                    for entry in openings
+                ),
+            }
+        )
     emit(True, evidence, [], details)
     return 0
 

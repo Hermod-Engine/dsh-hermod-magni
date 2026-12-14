@@ -251,7 +251,7 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
   return defineTool({
     name: 'magni_generate_enclosure',
     description:
-      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes and support positions; ENCLOSURE_ENVELOPE_TOO_SMALL / CADQUERY_MISSING are structured results.',
+      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, cuts side-wall openings for the supplied connectors, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes, support positions and opening boxes; ENCLOSURE_ENVELOPE_TOO_SMALL / ENCLOSURE_OPENING_OVERLAP / ENCLOSURE_CONNECTOR_OUTSIDE_BOARD / CADQUERY_MISSING are structured results.',
     parameters: {
       envelope: {
         type: 'object',
@@ -306,6 +306,31 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
         type: 'number',
         description: 'Support inset from the board corners in millimetres; default 4.0.',
       },
+      connectors: {
+        type: 'array',
+        description:
+          'Connectors that need side-wall openings: {id, kind?, edge, positionMm, widthMm, heightMm}. edge is left=-X, right=+X, front=-Y or back=+Y; positionMm is the center along that edge in board/STEP coordinates.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            kind: { type: 'string' },
+            edge: {
+              type: 'string',
+              required: true,
+              enum: ['left', 'right', 'front', 'back'],
+            },
+            positionMm: { type: 'number', required: true },
+            widthMm: { type: 'number', required: true },
+            heightMm: { type: 'number', required: true },
+          },
+        },
+      },
+      openingMarginMm: {
+        type: 'number',
+        description: 'Extra clearance around each connector opening in millimetres; default 1.0.',
+      },
     },
     output: {
       schema: MAGNI_RESULT_SCHEMA,
@@ -333,6 +358,10 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
           ...(args.supportInsetMm === undefined
             ? {}
             : { supportInsetMm: args.supportInsetMm }),
+          ...(args.connectors === undefined ? {} : { connectors: args.connectors }),
+          ...(args.openingMarginMm === undefined
+            ? {}
+            : { openingMarginMm: args.openingMarginMm }),
         },
         exec.signal,
       )

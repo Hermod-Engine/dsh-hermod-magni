@@ -372,6 +372,122 @@ describe('magni tools', () => {
     expect(existsSync(tooSmallPath)).toBe(false)
   }, 30_000)
 
+  itCad('cuts validated connector openings into enclosure walls', async () => {
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
+    const outDir = mkdtempSync(join(tmpdir(), 'magni-openings-'))
+    const boardStepPath = join(FIXTURES_DIR, 'part-a.step')
+    const envelope = { min: [-50, -50, -20], max: [50, 50, 20] }
+
+    const plain = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'plain.step'),
+    })
+    expect(plain.passed).toBe(true)
+    const plainVolume = (plain.details as { volumeMm3: number }).volumeMm3
+    expect(plain.details.openingCount).toBe(0)
+
+    const withOpening = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'opening.step'),
+      connectors: [
+        {
+          id: 'J1',
+          kind: 'power-input',
+          edge: 'front',
+          positionMm: 5,
+          widthMm: 4,
+          heightMm: 2,
+        },
+      ],
+    })
+    expect(withOpening.passed).toBe(true)
+    const details = withOpening.details as {
+      openingCount: number
+      openings: Record<string, unknown>[]
+      volumeMm3: number
+    }
+    expect(details.openingCount).toBe(1)
+    expect(details.openings).toEqual([
+      {
+        id: 'J1',
+        kind: 'power-input',
+        edge: 'front',
+        positionMm: 5,
+        widthMm: 6,
+        heightMm: 3,
+        zMinMm: 10,
+        zMaxMm: 13,
+        min: [2, -6, 10],
+        max: [8, -4, 13],
+      },
+    ])
+    expect(plainVolume - details.volumeMm3).toBeCloseTo(36, 2)
+    expect(withOpening.evidence).toEqual(
+      expect.arrayContaining([
+        { kind: 'openings', detail: 'J1 (front 6.00 x 3.00 mm)' },
+      ]),
+    )
+    expect(existsSync(join(outDir, 'opening.step'))).toBe(true)
+
+    const overlap = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'overlap.step'),
+      connectors: [
+        { id: 'J1', edge: 'front', positionMm: 3, widthMm: 4, heightMm: 2 },
+        { id: 'J2', edge: 'front', positionMm: 5, widthMm: 4, heightMm: 2 },
+      ],
+    })
+    expect(overlap.passed).toBe(false)
+    expect(overlap.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_OPENING_OVERLAP',
+    )
+    expect(existsSync(join(outDir, 'overlap.step'))).toBe(false)
+
+    const outsideBoard = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'outside.step'),
+      connectors: [
+        { id: 'J1', edge: 'left', positionMm: 50, widthMm: 4, heightMm: 2 },
+      ],
+    })
+    expect(outsideBoard.passed).toBe(false)
+    expect(outsideBoard.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_CONNECTOR_OUTSIDE_BOARD',
+    )
+
+    const outOfBounds = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'bounds.step'),
+      connectors: [
+        { id: 'J1', edge: 'back', positionMm: 5, widthMm: 10, heightMm: 2 },
+      ],
+      openingMarginMm: 7,
+    })
+    expect(outOfBounds.passed).toBe(false)
+    expect(outOfBounds.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_OPENING_OUT_OF_BOUNDS',
+    )
+
+    const duplicate = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'duplicate.step'),
+      connectors: [
+        { id: 'J1', edge: 'front', positionMm: 2, widthMm: 2, heightMm: 2 },
+        { id: 'J1', edge: 'back', positionMm: 2, widthMm: 2, heightMm: 2 },
+      ],
+    })
+    expect(duplicate.passed).toBe(false)
+    expect(duplicate.errors.map((error) => error.code)).toContain(
+      'INVALID_ENCLOSURE_INPUT',
+    )
+  }, 30_000)
+
   it('returns ENCLOSURE_SOURCE_MISSING for a missing board STEP', async () => {
     const { tools } = setup()
     const result = await run(tools, 'magni_generate_enclosure', {

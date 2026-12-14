@@ -38,11 +38,12 @@ Hermod 机械执行器。Node.js 负责 DSH 插件生命周期、参数校验与
 - 外壳宽/深 = 板宽/深 + 2 × `clearanceMm` + 2 × `wallThicknessMm`；
 - 外壳高 = `supportHeightMm` + `floorThicknessMm` + 板高 + `clearanceMm`；
 - 腔体穿透顶面切出，因此结果是开放顶底座而非封闭盒；
-- 四个圆柱支撑（默认直径 4 mm、高 3 mm、内缩 4 mm）把板抬离底板。
+- 四个圆柱支撑（默认直径 4 mm、高 3 mm、内缩 4 mm）把板抬离底板；
+- 可选 `connectors[]`（`{id, kind?, edge, positionMm, widthMm, heightMm}`）从板顶向上切出矩形侧壁开孔，高度为连接器高度 + `openingMarginMm`（高于壁顶时贯穿开放顶），并返回开口盒子。
 
-默认值：`wallThicknessMm=2`、`clearanceMm=4`、`floorThicknessMm=2`、`supportDiameterMm=4`、`supportHeightMm=3`、`supportInsetMm=4`，全部做范围校验。外壳必须落在 `envelope{min,max}` 内，否则返回 `ENCLOSURE_ENVELOPE_TOO_SMALL` 并附所需宽/深/高，且不写文件。其他错误码：`ENCLOSURE_SOURCE_MISSING`、`ENCLOSURE_EXPORT_FAILED`、`INVALID_ENCLOSURE_INPUT`、`CADQUERY_MISSING`。
+默认值：`wallThicknessMm=2`、`clearanceMm=4`、`floorThicknessMm=2`、`supportDiameterMm=4`、`supportHeightMm=3`、`supportInsetMm=4`、`openingMarginMm=1`，全部做范围校验。外壳必须落在 `envelope{min,max}` 内，否则返回 `ENCLOSURE_ENVELOPE_TOO_SMALL` 并附所需宽/深/高，且不写文件。开孔错误：`ENCLOSURE_OPENING_OVERLAP`（开孔相交）、`ENCLOSURE_CONNECTOR_OUTSIDE_BOARD`（连接器超出板框）、`ENCLOSURE_OPENING_OUT_OF_BOUNDS`（开孔超出壁面）；其他错误码：`ENCLOSURE_SOURCE_MISSING`、`ENCLOSURE_EXPORT_FAILED`、`INVALID_ENCLOSURE_INPUT`、`CADQUERY_MISSING`。不传连接器时外壳保持不变。
 
-成功时 `details` 返回 `enclosurePath`（绝对路径）、`bytes`、`outer`、`interior`、`interiorSizeMm`、`outerSizeMm`、`boardBounds`、`fitsEnvelope`、`wallThicknessMm`、`clearanceMm`、`floorThicknessMm`、`supports[]`、`supportCount`、`volumeMm3` 与 `cadqueryVersion`。Heimdall 把 `interior` 写入 `contract.enclosure`，现有 `magni_geometry_check` 容纳检查直接消费生成的腔体。
+成功时 `details` 返回 `enclosurePath`（绝对路径）、`bytes`、`outer`、`interior`、`interiorSizeMm`、`outerSizeMm`、`boardBounds`、`fitsEnvelope`、`wallThicknessMm`、`clearanceMm`、`floorThicknessMm`、`supports[]`、`supportCount`、`connectors`、`openings[]`、`openingCount`、`volumeMm3` 与 `cadqueryVersion`。Heimdall 把 `interior` 写入 `contract.enclosure`，现有 `magni_geometry_check` 容纳检查直接消费生成的腔体。
 
 ## 干涉检查规则（`aabb-keepout-v1`）
 

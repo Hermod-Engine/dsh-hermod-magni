@@ -38,11 +38,12 @@ CadQuery 2.8 est installé sur cette machine (venv Python 3.14), et `magni_check
 - largeur/profondeur externes = largeur/profondeur de carte + 2 × `clearanceMm` + 2 × `wallThicknessMm` ;
 - hauteur externe = `supportHeightMm` + `floorThicknessMm` + hauteur de carte + `clearanceMm` ;
 - la cavité traverse la face supérieure : le résultat est une base ouverte, pas une boîte fermée ;
-- quatre supports cylindriques (4 mm de diamètre, 3 mm de haut, retrait 4 mm par défaut) surélèvent la carte.
+- quatre supports cylindriques (4 mm de diamètre, 3 mm de haut, retrait 4 mm par défaut) surélèvent la carte ;
+- des `connectors[]` optionnels (`{id, kind?, edge, positionMm, widthMm, heightMm}`) découpent des ouvertures rectangulaires dans les parois depuis le dessus de la carte jusqu'à la hauteur du connecteur + `openingMarginMm` (à travers le haut ouvert si plus haut) et rapportent leurs boîtes d'ouverture.
 
-Valeurs par défaut : `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`, toutes bornées. La coque doit tenir dans `envelope{min,max}` ; sinon l'outil renvoie `ENCLOSURE_ENVELOPE_TOO_SMALL` avec les dimensions requises et n'écrit aucun fichier. Autres codes : `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`.
+Valeurs par défaut : `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`, `openingMarginMm=1`, toutes bornées. La coque doit tenir dans `envelope{min,max}` ; sinon l'outil renvoie `ENCLOSURE_ENVELOPE_TOO_SMALL` avec les dimensions requises et n'écrit aucun fichier. Erreurs d'ouverture : `ENCLOSURE_OPENING_OVERLAP` (ouvertures qui se chevauchent), `ENCLOSURE_CONNECTOR_OUTSIDE_BOARD` (connecteur hors du contour de carte), `ENCLOSURE_OPENING_OUT_OF_BOUNDS` (ouverture hors paroi) ; autres codes : `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`. Sans connecteurs, la coque reste inchangée.
 
-En cas de succès, `details` contient `enclosurePath` (absolu), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `volumeMm3` et `cadqueryVersion`. Heimdall écrit `interior` dans `contract.enclosure` : le contrôle de contenance existant `magni_geometry_check` consomme directement la cavité générée.
+En cas de succès, `details` contient `enclosurePath` (absolu), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `connectors`, `openings[]`, `openingCount`, `volumeMm3` et `cadqueryVersion`. Heimdall écrit `interior` dans `contract.enclosure` : le contrôle de contenance existant `magni_geometry_check` consomme directement la cavité générée.
 
 ## Règles de vérification d'interférence (`aabb-keepout-v1`)
 

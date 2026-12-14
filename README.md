@@ -38,11 +38,12 @@ CadQuery 2.8 is installed on this machine (Python 3.14 venv), and `magni_check_e
 - outer width/depth = board width/depth + 2 × `clearanceMm` + 2 × `wallThicknessMm`;
 - outer height = `supportHeightMm` + `floorThicknessMm` + board height + `clearanceMm`;
 - the cavity is cut through the top face, so the result is an open-top base, not a closed box;
-- four cylindrical supports (default 4 mm diameter, 3 mm high, inset 4 mm) raise the board above the floor.
+- four cylindrical supports (default 4 mm diameter, 3 mm high, inset 4 mm) raise the board above the floor;
+- optional `connectors[]` (`{id, kind?, edge, positionMm, widthMm, heightMm}`) cut rectangular side-wall openings from the board top up to connector height + `openingMarginMm` (through the open top when taller) and report their aperture boxes.
 
-Defaults: `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`. All values are range-checked. The shell must fit inside the `envelope{min,max}` corners; otherwise the tool returns `ENCLOSURE_ENVELOPE_TOO_SMALL` with the required width/depth/height and writes no file. Other codes: `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`.
+Defaults: `wallThicknessMm=2`, `clearanceMm=4`, `floorThicknessMm=2`, `supportDiameterMm=4`, `supportHeightMm=3`, `supportInsetMm=4`, `openingMarginMm=1`. All values are range-checked. The shell must fit inside the `envelope{min,max}` corners; otherwise the tool returns `ENCLOSURE_ENVELOPE_TOO_SMALL` with the required width/depth/height and writes no file. Opening errors: `ENCLOSURE_OPENING_OVERLAP` (openings intersect), `ENCLOSURE_CONNECTOR_OUTSIDE_BOARD` (connector body exceeds the board outline), `ENCLOSURE_OPENING_OUT_OF_BOUNDS` (opening exceeds the wall); other codes: `ENCLOSURE_SOURCE_MISSING`, `ENCLOSURE_EXPORT_FAILED`, `INVALID_ENCLOSURE_INPUT`, `CADQUERY_MISSING`. Omitting connectors leaves the shell unchanged.
 
-On success `details` carries `enclosurePath` (absolute), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `volumeMm3` and `cadqueryVersion`. Heimdall writes `interior` into `contract.enclosure`, so the existing `magni_geometry_check` containment check consumes the generated cavity directly.
+On success `details` carries `enclosurePath` (absolute), `bytes`, `outer`, `interior`, `interiorSizeMm`, `outerSizeMm`, `boardBounds`, `fitsEnvelope`, `wallThicknessMm`, `clearanceMm`, `floorThicknessMm`, `supports[]`, `supportCount`, `connectors`, `openings[]`, `openingCount`, `volumeMm3` and `cadqueryVersion`. Heimdall writes `interior` into `contract.enclosure`, so the existing `magni_geometry_check` containment check consumes the generated cavity directly.
 
 ```sh
 echo '{"envelope":{"min":[-60,-40,-15],"max":[60,40,15]},"boardStepPath":"board.step","outputPath":"enclosure.step"}' \
