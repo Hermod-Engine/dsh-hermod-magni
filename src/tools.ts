@@ -251,7 +251,7 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
   return defineTool({
     name: 'magni_generate_enclosure',
     description:
-      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, cuts side-wall openings for the supplied connectors, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes, support positions and opening boxes; ENCLOSURE_ENVELOPE_TOO_SMALL / ENCLOSURE_OPENING_OVERLAP / ENCLOSURE_CONNECTOR_OUTSIDE_BOARD / CADQUERY_MISSING are structured results.',
+      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, cuts side-wall openings for the supplied connectors and optional ventilation slots, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes, support positions, opening boxes and vent boxes; ENCLOSURE_ENVELOPE_TOO_SMALL / ENCLOSURE_OPENING_OVERLAP / ENCLOSURE_CONNECTOR_OUTSIDE_BOARD / ENCLOSURE_VENT_OVERLAP / ENCLOSURE_VENT_OUT_OF_BOUNDS / CADQUERY_MISSING are structured results.',
     parameters: {
       envelope: {
         type: 'object',
@@ -331,6 +331,25 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
         type: 'number',
         description: 'Extra clearance around each connector opening in millimetres; default 1.0.',
       },
+      ventilation: {
+        type: 'object',
+        description:
+          'Optional side-wall ventilation slots: {edges?, perEdge?, slotWidthMm?, slotHeightMm?}. Edges default to left,right,back; 5 slots per edge, 2 x 8 mm.',
+        additionalProperties: false,
+        properties: {
+          edges: {
+            type: 'array',
+            description: 'Side walls with slots: left, right, front, back.',
+            items: { type: 'string', enum: ['left', 'right', 'front', 'back'] },
+          },
+          perEdge: {
+            type: 'integer',
+            description: 'Slots per selected wall; 1-20, default 5.',
+          },
+          slotWidthMm: { type: 'number', description: 'Slot width; default 2.0 mm.' },
+          slotHeightMm: { type: 'number', description: 'Slot height; default 8.0 mm.' },
+        },
+      },
     },
     output: {
       schema: MAGNI_RESULT_SCHEMA,
@@ -362,6 +381,7 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
           ...(args.openingMarginMm === undefined
             ? {}
             : { openingMarginMm: args.openingMarginMm }),
+          ...(args.ventilation === undefined ? {} : { ventilation: args.ventilation }),
         },
         exec.signal,
       )

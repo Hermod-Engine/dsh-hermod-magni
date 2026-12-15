@@ -71,6 +71,15 @@ export interface EnclosureRequest {
   connectors?: EnclosureConnectorRequest[]
   /** Extra clearance around each connector opening in millimetres; default 1.0. */
   openingMarginMm?: number
+  /** Optional side-wall ventilation slot array. */
+  ventilation?: EnclosureVentilationRequest
+}
+
+export interface EnclosureVentilationRequest {
+  edges?: ('left' | 'right' | 'front' | 'back')[]
+  perEdge?: number
+  slotWidthMm?: number
+  slotHeightMm?: number
 }
 
 /** Worst-case + RSS stack-up request; lengths are millimetres. */
@@ -211,6 +220,7 @@ export class MagniService {
         ...(request.openingMarginMm === undefined
           ? {}
           : { openingMarginMm: request.openingMarginMm }),
+        ...(request.ventilation === undefined ? {} : { ventilation: request.ventilation }),
       },
       signal,
     )

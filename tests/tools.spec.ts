@@ -488,6 +488,76 @@ describe('magni tools', () => {
     )
   }, 30_000)
 
+  itCad('cuts ventilation slot arrays into enclosure side walls', async () => {
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
+    const outDir = mkdtempSync(join(tmpdir(), 'magni-vents-'))
+    const boardStepPath = join(FIXTURES_DIR, 'part-a.step')
+    const envelope = { min: [-50, -50, -20], max: [50, 50, 20] }
+
+    const plain = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'plain.step'),
+    })
+    expect(plain.passed).toBe(true)
+    const plainVolume = (plain.details as { volumeMm3: number }).volumeMm3
+    const outer = (plain.details as { outer: { min: number[]; max: number[] } }).outer
+    const centerX = (outer.min[0] + outer.max[0]) / 2
+
+    const vented = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'vented.step'),
+      ventilation: { edges: ['left', 'right'], perEdge: 3, slotWidthMm: 2, slotHeightMm: 4 },
+    })
+    expect(vented.passed).toBe(true)
+    const details = vented.details as {
+      ventCount: number
+      vents: { id: string; edge: string; widthMm: number; heightMm: number }[]
+      volumeMm3: number
+    }
+    expect(details.ventCount).toBe(6)
+    expect(details.vents.map((vent) => vent.id)).toEqual([
+      'vent-left-1',
+      'vent-left-2',
+      'vent-left-3',
+      'vent-right-1',
+      'vent-right-2',
+      'vent-right-3',
+    ])
+    expect(details.vents[0]).toMatchObject({ edge: 'left', widthMm: 2, heightMm: 4 })
+    expect(plainVolume - details.volumeMm3).toBeCloseTo(6 * 2 * 4 * 2, 2)
+    expect(vented.evidence).toEqual(
+      expect.arrayContaining([
+        { kind: 'ventilation', detail: '6 slot(s) on left, right (2.00 x 4.00 mm)' },
+      ]),
+    )
+
+    const overlap = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'vent-overlap.step'),
+      ventilation: { edges: ['front'], perEdge: 1, slotWidthMm: 4, slotHeightMm: 15 },
+      connectors: [
+        { id: 'J1', edge: 'front', positionMm: centerX, widthMm: 4, heightMm: 2 },
+      ],
+    })
+    expect(overlap.passed).toBe(false)
+    expect(overlap.errors.map((error) => error.code)).toContain('ENCLOSURE_VENT_OVERLAP')
+    expect(existsSync(join(outDir, 'vent-overlap.step'))).toBe(false)
+
+    const outOfBounds = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'vent-bounds.step'),
+      ventilation: { edges: ['left'], perEdge: 20, slotWidthMm: 10, slotHeightMm: 4 },
+    })
+    expect(outOfBounds.passed).toBe(false)
+    expect(outOfBounds.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_VENT_OUT_OF_BOUNDS',
+    )
+  }, 30_000)
+
   it('returns ENCLOSURE_SOURCE_MISSING for a missing board STEP', async () => {
     const { tools } = setup()
     const result = await run(tools, 'magni_generate_enclosure', {

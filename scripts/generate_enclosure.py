@@ -158,6 +158,128 @@ def read_connectors(request):
     return connectors
 
 
+def read_ventilation(request):
+    """Read optional side-wall ventilation slot settings.
+
+    Missing ventilation keeps the plain shell. Slots are distributed evenly on
+    the selected side walls at a deterministic height above the floor.
+    """
+    raw = request.get("ventilation")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("ventilation must be an object.")
+    edges = raw.get("edges", ["left", "right", "back"])
+    if not isinstance(edges, list) or not edges:
+        raise ValueError("ventilation.edges must be a non-empty array.")
+    normalized_edges = []
+    for edge in edges:
+        if edge not in EDGES:
+            raise ValueError("ventilation.edges entries must be left, right, front or back.")
+        if edge not in normalized_edges:
+            normalized_edges.append(edge)
+    per_edge = raw.get("perEdge", 5)
+    if not isinstance(per_edge, int) or isinstance(per_edge, bool) or not 1 <= per_edge <= 20:
+        raise ValueError("ventilation.perEdge must be an integer between 1 and 20.")
+    slot_width = raw.get("slotWidthMm", 2.0)
+    if not is_number(slot_width) or not 1.0 <= float(slot_width) <= 20.0:
+        raise ValueError("ventilation.slotWidthMm must be between 1 and 20.")
+    slot_height = raw.get("slotHeightMm", 8.0)
+    if not is_number(slot_height) or not 1.0 <= float(slot_height) <= 40.0:
+        raise ValueError("ventilation.slotHeightMm must be between 1 and 40.")
+    return {
+        "edges": normalized_edges,
+        "perEdge": per_edge,
+        "slotWidthMm": float(slot_width),
+        "slotHeightMm": float(slot_height),
+    }
+
+
+def plan_vents(
+    ventilation,
+    outer_low,
+    outer_high,
+    inner_low,
+    inner_high,
+    wall,
+    opening_boxes,
+):
+    """Validate ventilation slots and compute wall aperture boxes and cutters."""
+    if ventilation is None:
+        return [], []
+    floor_top = inner_low[2]
+    usable_z_low = floor_top + 1.0
+    usable_z_high = outer_high[2] - 1.0
+    if usable_z_high - usable_z_low < 1.0:
+        raise OpeningError(
+            "ENCLOSURE_VENT_OUT_OF_BOUNDS",
+            "enclosure wall is too short for ventilation slots.",
+        )
+    height = min(ventilation["slotHeightMm"], usable_z_high - usable_z_low)
+    center_z = (usable_z_low + usable_z_high) / 2.0
+    z_low = center_z - height / 2.0
+    z_high = center_z + height / 2.0
+    width = ventilation["slotWidthMm"]
+    vents = []
+    cutters = []
+    report_boxes = list(opening_boxes)
+    for edge in ventilation["edges"]:
+        axis = 1 if edge in ("left", "right") else 0
+        low = outer_low[axis] + 2.0
+        high = outer_high[axis] - 2.0
+        count = ventilation["perEdge"]
+        pitch = (high - low) / count
+        if high <= low or width > pitch - 0.5:
+            raise OpeningError(
+                "ENCLOSURE_VENT_OUT_OF_BOUNDS",
+                f"ventilation slots on the {edge} wall do not fit the wall length.",
+            )
+        for index in range(count):
+            position = low + pitch * (index + 0.5)
+            half = width / 2.0
+            if edge == "left":
+                report_low = [outer_low[0], position - half, z_low]
+                report_high = [inner_low[0], position + half, z_high]
+                cut_low = [outer_low[0] - 1.0, position - half, z_low]
+                cut_high = [inner_low[0] + 1.0, position + half, z_high]
+            elif edge == "right":
+                report_low = [inner_high[0], position - half, z_low]
+                report_high = [outer_high[0], position + half, z_high]
+                cut_low = [inner_high[0] - 1.0, position - half, z_low]
+                cut_high = [outer_high[0] + 1.0, position + half, z_high]
+            elif edge == "front":
+                report_low = [position - half, outer_low[1], z_low]
+                report_high = [position + half, inner_low[1], z_high]
+                cut_low = [position - half, outer_low[1] - 1.0, z_low]
+                cut_high = [position + half, inner_low[1] + 1.0, z_high]
+            else:  # back
+                report_low = [position - half, inner_high[1], z_low]
+                report_high = [position + half, outer_high[1], z_high]
+                cut_low = [position - half, inner_high[1] - 1.0, z_low]
+                cut_high = [position + half, outer_high[1] + 1.0, z_high]
+            for existing_box in report_boxes:
+                if boxes_intersect(existing_box, (report_low, report_high)):
+                    raise OpeningError(
+                        "ENCLOSURE_VENT_OVERLAP",
+                        f"ventilation slot {edge}-{index + 1} overlaps an opening or another slot.",
+                    )
+            entry = {
+                "id": f"vent-{edge}-{index + 1}",
+                "edge": edge,
+                "positionMm": round(position, 3),
+                "widthMm": round(width, 3),
+                "heightMm": round(z_high - z_low, 3),
+                "zMinMm": round(z_low, 3),
+                "zMaxMm": round(z_high, 3),
+                "min": [round(value, 3) for value in report_low],
+                "max": [round(value, 3) for value in report_high],
+            }
+            vents.append(entry)
+            report_boxes.append((report_low, report_high))
+            cutters.append((cut_low, cut_high))
+    return vents, cutters
+
+
 def boxes_intersect(first, second):
     return all(
         first[0][axis] < second[1][axis] - 1e-6
@@ -319,11 +441,13 @@ def main() -> int:
     try:
         options = read_options(request)
         connectors = read_connectors(request)
+        ventilation = read_ventilation(request)
     except ValueError as exc:
         fail("INVALID_ENCLOSURE_INPUT", str(exc), details)
         return 2
     details.update(options)
     details["connectors"] = connectors
+    details["ventilation"] = ventilation
     details["boardStepPath"] = board_step_path
     details["outputPath"] = output_path
 
@@ -425,6 +549,25 @@ def main() -> int:
         return 0
     details["openings"] = openings
     details["openingCount"] = len(openings)
+
+    try:
+        vents, vent_cutters = plan_vents(
+            ventilation,
+            outer_low,
+            outer_high,
+            inner_low,
+            inner_high,
+            wall,
+            [(entry["min"], entry["max"]) for entry in openings],
+        )
+    except OpeningError as exc:
+        details["vents"] = []
+        details["ventCount"] = 0
+        fail(exc.code, str(exc), details)
+        return 0
+    details["vents"] = vents
+    details["ventCount"] = len(vents)
+    cutters.extend(vent_cutters)
 
     try:
         outer = (
@@ -553,6 +696,17 @@ def main() -> int:
                     f"{entry['id']} ({entry['edge']} {entry['widthMm']:.2f} x "
                     f"{entry['heightMm']:.2f} mm)"
                     for entry in openings
+                ),
+            }
+        )
+    if vents:
+        edges = sorted({entry["edge"] for entry in vents})
+        evidence.append(
+            {
+                "kind": "ventilation",
+                "detail": (
+                    f"{len(vents)} slot(s) on {', '.join(edges)} "
+                    f"({vents[0]['widthMm']:.2f} x {vents[0]['heightMm']:.2f} mm)"
                 ),
             }
         )

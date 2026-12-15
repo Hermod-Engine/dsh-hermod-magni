@@ -10,7 +10,7 @@ Magni turns the electrical board into mechanical reality: an enclosure that fits
 
 ## What it does for you
 
-- **Generates a real enclosure.** Reads the board STEP bounding box, builds an open-top enclosure with configurable wall, floor, clearance and standoffs, and cuts rectangular side-wall openings for connectors — failing with the required dimensions if the enclosure does not fit your envelope.
+- **Generates a real enclosure.** Reads the board STEP bounding box, builds an open-top enclosure with configurable wall, floor, clearance and standoffs, and cuts rectangular side-wall openings for connectors and optional side-wall ventilation slot arrays — failing with the required dimensions if the enclosure does not fit your envelope.
 - **Checks that the board actually fits.** B-rep geometry checks verify containment inside the enclosure cavity, mutual exclusion between parts and obstacles, with exact interference regions. AABB clearance checks are clearly labeled medium confidence.
 - **Lets you see and locate problems.** Exports tessellated meshes (multi-part assemblies supported) with automatic level-of-detail reduction within an output budget, plus per-part offsets and exact interference boxes for highlighting in the 3D and PCB top views.
 - **Checks tolerances and physics soft constraints.** `magni_tolerance_check` computes worst-case linear stack-up against a requirement with RSS as reference (high confidence, no CAD needed). `magni_fea_check` (linear-static beam FEM, medium confidence) and `magni_thermal_check` (one-dimensional thermal resistance, low confidence) are advisory soft constraints and always return their confidence.
@@ -26,7 +26,7 @@ Magni turns the electrical board into mechanical reality: an enclosure that fits
 
 In the Hermod canvas:
 
-- The product design tab builds the enclosure around the generated board and reports the cavity, supports and connector openings.
+- The product design tab builds the enclosure around the generated board and reports the cavity, supports, connector openings and ventilation slots.
 - The mechanical checkpoint runs the real B-rep containment check against the contract's enclosure interior and STEP.
 - Evidence "Locate" highlights interference boxes and opens the 3D / PCB top view of the real mesh.
 - Optional tolerance, FEA and thermal data in the contract produce advisory evidence without acting as standalone hard gates.
@@ -36,7 +36,7 @@ In the Hermod canvas:
 | Tool | What it returns |
 | --- | --- |
 | `magni_check_environment` | CadQuery/OCP availability and versions |
-| `magni_generate_enclosure` | Enclosure STEP, interior/outer bounds, supports, openings, volume and byte size |
+| `magni_generate_enclosure` | Enclosure STEP, interior/outer bounds, supports, openings, volume and byte size, ventilation slots |
 | `magni_geometry_check` | B-rep containment / exclusion / obstacle results and interference regions |
 | `magni_interference_check` | Pairwise AABB clearance and interference (medium confidence) |
 | `magni_export_mesh` | Tessellated triangle mesh with per-part offsets and bounds |

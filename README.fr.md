@@ -10,7 +10,7 @@ Magni transforme la carte électronique en réalité mécanique : un boîtier au
 
 ## Ce qu'il fait pour vous
 
-- **Génère un vrai boîtier.** Lit la boîte englobante du STEP de carte, construit un boîtier ouvert avec parois, fond, jeu et entretoises configurables, et découpe des ouvertures rectangulaires pour les connecteurs — en échouant avec les dimensions requises si le boîtier ne tient pas dans l'enveloppe.
+- **Génère un vrai boîtier.** Lit la boîte englobante du STEP de carte, construit un boîtier ouvert avec parois, fond, jeu et entretoises configurables, et découpe des ouvertures rectangulaires pour les connecteurs ou des tableaux de fentes de ventilation — en échouant avec les dimensions requises si le boîtier ne tient pas dans l'enveloppe.
 - **Vérifie que la carte tient réellement.** Les contrôles B-rep vérifient la contenance dans la cavité, l'exclusion mutuelle entre pièces et obstacles, avec régions d'interférence exactes. Les contrôles de jeu AABB sont marqués confiance moyenne.
 - **Montre et localise les problèmes.** Exporte des maillages tessellés (assemblages multi-pièces pris en charge) avec réduction de détail automatique dans un budget de sortie, plus décalages par pièce et boîtes d'interférence exactes pour le surlignage 3D et vue de dessus.
 - **Tolérance et contraintes physiques souples.** `magni_tolerance_check` calcule la pile linéaire au pire cas face à une exigence, avec RSS en référence (confiance élevée, sans CAD). `magni_fea_check` (poutre linéaire statique FEM, confiance moyenne) et `magni_thermal_check` (résistance thermique 1-D, confiance faible) sont consultatifs et renvoient toujours leur confiance.
@@ -26,7 +26,7 @@ Magni transforme la carte électronique en réalité mécanique : un boîtier au
 
 Dans le canevas Hermod :
 
-- L'onglet de conception produit construit le boîtier autour de la carte générée et affiche cavité, supports et ouvertures de connecteurs.
+- L'onglet de conception produit construit le boîtier autour de la carte générée et affiche cavité, supports, ouvertures de connecteurs et fentes de ventilation.
 - Le point de contrôle mécanique lance le vrai contrôle B-rep de contenance face à la cavité du contrat et au STEP.
 - « Localiser » une preuve surligne les boîtes d'interférence et ouvre la vue 3D / dessus PCB du maillage réel.
 - Les données facultatives de tolérance, FEA et thermique produisent des preuves consultatives, jamais des portes dures isolées.
@@ -36,7 +36,7 @@ Dans le canevas Hermod :
 | Outil | Résultat |
 | --- | --- |
 | `magni_check_environment` | Disponibilité et versions CadQuery/OCP |
-| `magni_generate_enclosure` | STEP de boîtier, limites intérieure/extérieure, supports, ouvertures, volume, taille |
+| `magni_generate_enclosure` | STEP de boîtier, limites intérieure/extérieure, supports, ouvertures, fentes de ventilation, volume, taille |
 | `magni_geometry_check` | Résultats B-rep de contenance/exclusion/obstacles et régions d'interférence |
 | `magni_interference_check` | Jeux et interférences AABB par paire (confiance moyenne) |
 | `magni_export_mesh` | Maillage triangulaire avec décalages et boîtes par pièce |
