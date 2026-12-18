@@ -353,10 +353,11 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
       lid: {
         type: 'object',
         description:
-          'Optional flat enclosure lid resting on the shell top: {thicknessMm?} (default 2.0 mm). The lid thickness counts toward the envelope height.',
+          'Optional flat enclosure lid resting on the shell top: {thicknessMm?, vents?} (default 2.0 mm, vents false). The lid thickness counts toward the envelope height; vents cuts deterministic top ventilation slots.',
         additionalProperties: false,
         properties: {
           thicknessMm: { type: 'number', description: 'Lid thickness in millimetres; 0.5-10, default 2.0.' },
+          vents: { type: 'boolean', description: 'Cut deterministic ventilation slots into the lid.' },
         },
       },
     },

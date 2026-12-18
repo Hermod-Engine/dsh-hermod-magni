@@ -80,6 +80,8 @@ export interface EnclosureRequest {
 export interface EnclosureLidRequest {
   /** Lid plate thickness in millimetres; default 2.0. */
   thicknessMm?: number
+  /** Cut deterministic ventilation slots into the lid; default false. */
+  vents?: boolean
 }
 
 export interface EnclosureVentilationRequest {

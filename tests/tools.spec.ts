@@ -593,6 +593,41 @@ describe('magni tools', () => {
     expect(lid.thicknessMm).toBe(2)
     expect(lid.bytes).toBeGreaterThan(0)
     expect(existsSync(lid.path)).toBe(true)
+    expect((withLid.details as { lid: { vents: boolean; ventCount: number } }).lid).toMatchObject({
+      vents: false,
+      ventCount: 0,
+    })
+
+    const ventedLid = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'vented-lid.step'),
+      lid: { thicknessMm: 2, vents: true },
+    })
+    expect(ventedLid.passed).toBe(true)
+    const ventedDetails = ventedLid.details as {
+      lid: {
+        path: string
+        vents: boolean
+        ventCount: number
+        ventSlots: { id: string; centerMm: number[]; widthMm: number; lengthMm: number }[]
+        volumeMm3: number
+        bytes: number
+      }
+    }
+    expect(ventedDetails.lid.vents).toBe(true)
+    expect(ventedDetails.lid.ventCount).toBeGreaterThan(0)
+    expect(ventedDetails.lid.ventSlots).toHaveLength(ventedDetails.lid.ventCount)
+    expect(ventedDetails.lid.volumeMm3).toBeLessThan(lid.volumeMm3)
+    expect(existsSync(ventedDetails.lid.path)).toBe(true)
+    expect(ventedLid.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'lid',
+          detail: expect.stringContaining('vent(s)'),
+        }),
+      ]),
+    )
     expect(lid.outer.min[2]).toBeCloseTo(outer.max[2]!, 3)
     expect(lid.outer.max[2]).toBeCloseTo(outer.max[2]! + 2, 3)
     expect(withLid.evidence).toEqual(

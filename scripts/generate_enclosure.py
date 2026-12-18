@@ -294,7 +294,41 @@ def read_lid(request):
     thickness = raw.get("thicknessMm", 2.0)
     if not is_number(thickness) or not 0.5 <= float(thickness) <= 10.0:
         raise ValueError("lid.thicknessMm must be between 0.5 and 10.")
-    return {"thicknessMm": float(thickness)}
+    vents = raw.get("vents", False)
+    if not isinstance(vents, bool):
+        raise ValueError("lid.vents must be a boolean.")
+    return {"thicknessMm": float(thickness), "vents": vents}
+
+
+def plan_lid_vents(width, depth, center_x, center_y):
+    """Compute deterministic top-lid ventilation slots for the lid plate."""
+    slot_width = 2.0
+    slot_length = 8.0
+    pitch = 10.0
+    cols = max(2, min(9, int((width - 10.0) // pitch)))
+    rows = 2 if depth >= 20.0 else 1
+    if rows == 2:
+        y_offsets = [-depth / 6.0, depth / 6.0]
+    else:
+        y_offsets = [0.0]
+    slots = []
+    for row, y_offset in enumerate(y_offsets):
+        for col in range(cols):
+            x = center_x + (col - (cols - 1) / 2.0) * pitch
+            y = center_y + y_offset
+            if x - slot_width / 2.0 < center_x - width / 2.0 + 3.0:
+                continue
+            if x + slot_width / 2.0 > center_x + width / 2.0 - 3.0:
+                continue
+            slots.append(
+                {
+                    "id": f"lid-vent-{row + 1}-{col + 1}",
+                    "centerMm": [round(x, 3), round(y, 3)],
+                    "widthMm": slot_width,
+                    "lengthMm": slot_length,
+                }
+            )
+    return slots
 
 
 def boxes_intersect(first, second):
@@ -683,6 +717,17 @@ def main() -> int:
                 .box(width, depth, lid_thickness)
                 .translate((center_x, center_y, lid_center_z))
             )
+            lid_slots = []
+            if lid["vents"]:
+                lid_slots = plan_lid_vents(width, depth, center_x, center_y)
+                for slot in lid_slots:
+                    center = slot["centerMm"]
+                    cutter = (
+                        cq.Workplane("XY")
+                        .box(slot["widthMm"], slot["lengthMm"], lid_thickness + 2.0)
+                        .translate((center[0], center[1], lid_center_z))
+                    )
+                    lid_solid = lid_solid.cut(cutter)
             try:
                 cq.exporters.export(lid_solid.val(), lid_path)
             except Exception as exc:  # noqa: BLE001
@@ -738,6 +783,21 @@ def main() -> int:
             "fitsEnvelope": True,
             "bytes": lid_size,
             "volumeMm3": None if lid_volume is None else round(lid_volume, 3),
+            "vents": bool(lid["vents"]),
+            "ventCount": len(lid_slots) if lid["vents"] else 0,
+            "ventSlots": (
+                [
+                    {
+                        "id": slot["id"],
+                        "centerMm": slot["centerMm"],
+                        "widthMm": slot["widthMm"],
+                        "lengthMm": slot["lengthMm"],
+                    }
+                    for slot in lid_slots
+                ]
+                if lid["vents"]
+                else []
+            ),
         }
         details["lidPath"] = lid_path
 
@@ -784,6 +844,11 @@ def main() -> int:
                 "detail": (
                     f"enclosure lid {width:.2f} x {depth:.2f} x {lid_thickness:.2f} mm, "
                     f"{details['lid']['bytes']} bytes"
+                    + (
+                        f", {details['lid']['ventCount']} vent(s)"
+                        if details["lid"]["ventCount"] > 0
+                        else ""
+                    )
                 ),
             }
         )
