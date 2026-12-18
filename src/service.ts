@@ -73,6 +73,13 @@ export interface EnclosureRequest {
   openingMarginMm?: number
   /** Optional side-wall ventilation slot array. */
   ventilation?: EnclosureVentilationRequest
+  /** Optional flat lid resting on the shell top. */
+  lid?: EnclosureLidRequest
+}
+
+export interface EnclosureLidRequest {
+  /** Lid plate thickness in millimetres; default 2.0. */
+  thicknessMm?: number
 }
 
 export interface EnclosureVentilationRequest {
@@ -221,6 +228,7 @@ export class MagniService {
           ? {}
           : { openingMarginMm: request.openingMarginMm }),
         ...(request.ventilation === undefined ? {} : { ventilation: request.ventilation }),
+        ...(request.lid === undefined ? {} : { lid: request.lid }),
       },
       signal,
     )

@@ -280,6 +280,23 @@ def plan_vents(
     return vents, cutters
 
 
+def read_lid(request):
+    """Read optional enclosure lid settings.
+
+    Missing lid keeps the open-top shell unchanged. A lid adds a flat cover
+    plate resting on the shell top; its thickness counts toward the envelope.
+    """
+    raw = request.get("lid")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("lid must be an object.")
+    thickness = raw.get("thicknessMm", 2.0)
+    if not is_number(thickness) or not 0.5 <= float(thickness) <= 10.0:
+        raise ValueError("lid.thicknessMm must be between 0.5 and 10.")
+    return {"thicknessMm": float(thickness)}
+
+
 def boxes_intersect(first, second):
     return all(
         first[0][axis] < second[1][axis] - 1e-6
@@ -442,12 +459,14 @@ def main() -> int:
         options = read_options(request)
         connectors = read_connectors(request)
         ventilation = read_ventilation(request)
+        lid = read_lid(request)
     except ValueError as exc:
         fail("INVALID_ENCLOSURE_INPUT", str(exc), details)
         return 2
     details.update(options)
     details["connectors"] = connectors
     details["ventilation"] = ventilation
+    details["lidRequest"] = lid
     details["boardStepPath"] = board_step_path
     details["outputPath"] = output_path
 
@@ -501,23 +520,28 @@ def main() -> int:
     ]
     outer_high = [center_x + width / 2.0, center_y + depth / 2.0, board_high[2] + clearance]
 
+    lid_thickness = lid["thicknessMm"] if lid is not None else 0.0
+    total_height = height + lid_thickness
+    top_limit = outer_high[2] + lid_thickness
     fits = all(
         outer_low[index] >= envelope_low[index] - 1e-6
-        and outer_high[index] <= envelope_high[index] + 1e-6
+        and (top_limit if index == 2 else outer_high[index]) <= envelope_high[index] + 1e-6
         for index in range(3)
     )
     details["outer"] = box_dict(outer_low, outer_high)
     details["outerSizeMm"] = [round(width, 3), round(depth, 3), round(height, 3)]
+    details["totalHeightMm"] = round(total_height, 3)
     details["fitsEnvelope"] = fits
     if not fits:
         envelope_size = [envelope_high[i] - envelope_low[i] for i in range(3)]
-        details["requiredSizeMm"] = details["outerSizeMm"]
+        details["requiredSizeMm"] = [round(width, 3), round(depth, 3), round(total_height, 3)]
         details["envelopeSizeMm"] = [round(value, 3) for value in envelope_size]
         fail(
             "ENCLOSURE_ENVELOPE_TOO_SMALL",
             "enclosure needs at least "
-            f"{width:.2f} x {depth:.2f} x {height:.2f} mm around the board, but the "
-            f"envelope is {envelope_size[0]:.2f} x {envelope_size[1]:.2f} x "
+            f"{width:.2f} x {depth:.2f} x {total_height:.2f} mm around the board"
+            + (" with lid" if lid is not None else "")
+            + f", but the envelope is {envelope_size[0]:.2f} x {envelope_size[1]:.2f} x "
             f"{envelope_size[2]:.2f} mm.",
             details,
         )
@@ -649,6 +673,21 @@ def main() -> int:
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)
         cq.exporters.export(shell.val(), output_path)
+        lid_path = None
+        lid_solid = None
+        if lid is not None:
+            lid_path = os.path.splitext(output_path)[0] + "-lid.step"
+            lid_center_z = outer_high[2] + lid_thickness / 2.0
+            lid_solid = (
+                cq.Workplane("XY")
+                .box(width, depth, lid_thickness)
+                .translate((center_x, center_y, lid_center_z))
+            )
+            try:
+                cq.exporters.export(lid_solid.val(), lid_path)
+            except Exception as exc:  # noqa: BLE001
+                fail("ENCLOSURE_LID_EXPORT_FAILED", f"enclosure lid export failed: {exc}", details)
+                return 0
     except Exception as exc:  # noqa: BLE001
         fail("ENCLOSURE_EXPORT_FAILED", f"enclosure build/export failed: {exc}", details)
         return 0
@@ -673,6 +712,34 @@ def main() -> int:
     details["enclosurePath"] = output_path
     details["volumeMm3"] = None if volume is None else round(volume, 3)
     details["cadqueryVersion"] = getattr(cq, "__version__", "unknown")
+    if lid is not None and lid_path is not None:
+        if not os.path.isfile(lid_path):
+            fail("ENCLOSURE_LID_EXPORT_FAILED", "CadQuery did not produce the lid STEP file.", details)
+            return 0
+        lid_size = os.path.getsize(lid_path)
+        if lid_size > MAX_STEP_BYTES:
+            fail(
+                "ENCLOSURE_LID_EXPORT_FAILED",
+                f"lid STEP is too large ({lid_size} bytes, limit {MAX_STEP_BYTES}).",
+                details,
+            )
+            return 0
+        try:
+            lid_volume = abs(float(lid_solid.val().Volume()))
+        except Exception:  # noqa: BLE001
+            lid_volume = None
+        details["lid"] = {
+            "path": lid_path,
+            "thicknessMm": round(lid_thickness, 3),
+            "outer": box_dict(
+                [outer_low[0], outer_low[1], outer_high[2]],
+                [outer_high[0], outer_high[1], outer_high[2] + lid_thickness],
+            ),
+            "fitsEnvelope": True,
+            "bytes": lid_size,
+            "volumeMm3": None if lid_volume is None else round(lid_volume, 3),
+        }
+        details["lidPath"] = lid_path
 
     evidence = [
         {"kind": "source", "detail": f"board STEP: {os.path.basename(board_step_path)}"},
@@ -707,6 +774,16 @@ def main() -> int:
                 "detail": (
                     f"{len(vents)} slot(s) on {', '.join(edges)} "
                     f"({vents[0]['widthMm']:.2f} x {vents[0]['heightMm']:.2f} mm)"
+                ),
+            }
+        )
+    if lid is not None and details.get("lid") is not None:
+        evidence.append(
+            {
+                "kind": "lid",
+                "detail": (
+                    f"enclosure lid {width:.2f} x {depth:.2f} x {lid_thickness:.2f} mm, "
+                    f"{details['lid']['bytes']} bytes"
                 ),
             }
         )

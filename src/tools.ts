@@ -251,7 +251,7 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
   return defineTool({
     name: 'magni_generate_enclosure',
     description:
-      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, cuts side-wall openings for the supplied connectors and optional ventilation slots, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes, support positions, opening boxes and vent boxes; ENCLOSURE_ENVELOPE_TOO_SMALL / ENCLOSURE_OPENING_OVERLAP / ENCLOSURE_CONNECTOR_OUTSIDE_BOARD / ENCLOSURE_VENT_OVERLAP / ENCLOSURE_VENT_OUT_OF_BOUNDS / CADQUERY_MISSING are structured results.',
+      'Generate a deterministic open-top enclosure shell around a real board STEP through CadQuery/OCP. The shell adds 2 mm walls, a 2 mm floor and four board supports around the board bounding box, cuts side-wall openings for the supplied connectors and optional ventilation slots, cuts side-wall openings and optional ventilation slots, optionally adds a flat lid plate, then verifies it fits the mechanical envelope. Returns the STEP path, outer/interior boxes, support positions, opening boxes, vent boxes and lid details; ENCLOSURE_ENVELOPE_TOO_SMALL / ENCLOSURE_OPENING_OVERLAP / ENCLOSURE_CONNECTOR_OUTSIDE_BOARD / ENCLOSURE_VENT_OVERLAP / ENCLOSURE_VENT_OUT_OF_BOUNDS / ENCLOSURE_LID_EXPORT_FAILED / CADQUERY_MISSING are structured results.',
     parameters: {
       envelope: {
         type: 'object',
@@ -350,6 +350,15 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
           slotHeightMm: { type: 'number', description: 'Slot height; default 8.0 mm.' },
         },
       },
+      lid: {
+        type: 'object',
+        description:
+          'Optional flat enclosure lid resting on the shell top: {thicknessMm?} (default 2.0 mm). The lid thickness counts toward the envelope height.',
+        additionalProperties: false,
+        properties: {
+          thicknessMm: { type: 'number', description: 'Lid thickness in millimetres; 0.5-10, default 2.0.' },
+        },
+      },
     },
     output: {
       schema: MAGNI_RESULT_SCHEMA,
@@ -382,6 +391,7 @@ export function createGenerateEnclosureTool(deps: MagniToolDeps): ToolDefinition
             ? {}
             : { openingMarginMm: args.openingMarginMm }),
           ...(args.ventilation === undefined ? {} : { ventilation: args.ventilation }),
+          ...(args.lid === undefined ? {} : { lid: args.lid }),
         },
         exec.signal,
       )

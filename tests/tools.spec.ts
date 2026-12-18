@@ -502,7 +502,7 @@ describe('magni tools', () => {
     expect(plain.passed).toBe(true)
     const plainVolume = (plain.details as { volumeMm3: number }).volumeMm3
     const outer = (plain.details as { outer: { min: number[]; max: number[] } }).outer
-    const centerX = (outer.min[0] + outer.max[0]) / 2
+    const centerX = (outer.min[0]! + outer.max[0]!) / 2
 
     const vented = await run(tools, 'magni_generate_enclosure', {
       envelope,
@@ -556,6 +556,75 @@ describe('magni tools', () => {
     expect(outOfBounds.errors.map((error) => error.code)).toContain(
       'ENCLOSURE_VENT_OUT_OF_BOUNDS',
     )
+  }, 30_000)
+
+  itCad('generates an optional flat lid and counts its thickness in the envelope', async () => {
+    const { tools } = setup({ pythonPath: CAD_PYTHON! })
+    const outDir = mkdtempSync(join(tmpdir(), 'magni-lid-'))
+    const boardStepPath = join(FIXTURES_DIR, 'part-a.step')
+    const envelope = { min: [-50, -50, -20], max: [50, 50, 20] }
+
+    const plain = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'plain.step'),
+    })
+    expect(plain.passed).toBe(true)
+    const outer = (plain.details as { outer: { min: number[]; max: number[] } }).outer
+
+    const withLid = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'lid.step'),
+      lid: { thicknessMm: 2 },
+    })
+    expect(withLid.passed).toBe(true)
+    const lid = (withLid.details as {
+      lidPath: string
+      lid: {
+        path: string
+        thicknessMm: number
+        bytes: number
+        volumeMm3: number
+        outer: { min: number[]; max: number[] }
+      }
+    }).lid
+    expect(lid.path).toBe(join(outDir, 'lid-lid.step'))
+    expect(lid.thicknessMm).toBe(2)
+    expect(lid.bytes).toBeGreaterThan(0)
+    expect(existsSync(lid.path)).toBe(true)
+    expect(lid.outer.min[2]).toBeCloseTo(outer.max[2]!, 3)
+    expect(lid.outer.max[2]).toBeCloseTo(outer.max[2]! + 2, 3)
+    expect(withLid.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'lid' }),
+      ]),
+    )
+
+    const tight = await run(tools, 'magni_generate_enclosure', {
+      envelope: {
+        min: [-50, -50, -20],
+        max: [50, 50, outer.max[2]! + 1],
+      },
+      boardStepPath,
+      outputPath: join(outDir, 'tight.step'),
+      lid: { thicknessMm: 2 },
+    })
+    expect(tight.passed).toBe(false)
+    expect(tight.errors.map((error) => error.code)).toContain(
+      'ENCLOSURE_ENVELOPE_TOO_SMALL',
+    )
+    expect(existsSync(join(outDir, 'tight.step'))).toBe(false)
+    expect(existsSync(join(outDir, 'tight-lid.step'))).toBe(false)
+
+    const invalid = await run(tools, 'magni_generate_enclosure', {
+      envelope,
+      boardStepPath,
+      outputPath: join(outDir, 'bad.step'),
+      lid: { thicknessMm: 0 },
+    })
+    expect(invalid.passed).toBe(false)
+    expect(invalid.errors.map((error) => error.code)).toContain('INVALID_ENCLOSURE_INPUT')
   }, 30_000)
 
   it('returns ENCLOSURE_SOURCE_MISSING for a missing board STEP', async () => {
